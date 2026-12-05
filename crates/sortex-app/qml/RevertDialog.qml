@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Controls.Material
 import de.sortex.app
 
 // Lists the upload tags in Paperless and deletes all documents of one upload.
@@ -35,7 +34,7 @@ Dialog {
             text: dlg.confirming ? "Endgültig löschen (Enter)" : "Löschen … (Enter)"
             enabled: dlg.selected >= 0 && dlg.tags[dlg.selected].count >= 0
             highlighted: dlg.confirming
-            Material.accent: sx.error
+            icon.name: "edit-delete"
             onClicked: dlg.step()
         }
         Button { text: "Abbrechen"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }

@@ -12,6 +12,7 @@ FocusScope {
     property int anchorRow: -1
     property int currentColumn: 1          // 0 = page, 1 = date, 2 = keywords
     property bool editing: false
+    readonly property bool menuOpen: rowMenu.opened
     property string filter: "all"         // all, output, deleted, first
     property string pendingText: ""       // typed into a cell before the editor opened
     property int dragFrom: -1             // row where a drag started
@@ -329,19 +330,24 @@ FocusScope {
     Menu {
         id: rowMenu
         width: 360
-        MenuItem { text: "Erste Seite   (F)"; onTriggered: table.setCategory("first") }
-        MenuItem { text: "Folgeseite   (S)"; onTriggered: table.setCategory("follow") }
-        MenuItem { text: "Löschen   (X)"; onTriggered: table.setCategory("delete") }
+        // the shortcuts only show here (right-aligned) and act while this menu is open;
+        // otherwise the main window's actions handle the same keys
+        MenuItem { action: Action { text: "Erste Seite"; shortcut: "F"; enabled: rowMenu.opened; onTriggered: table.setCategory("first") } }
+        MenuItem { action: Action { text: "Folgeseite"; shortcut: "S"; enabled: rowMenu.opened; onTriggered: table.setCategory("follow") } }
+        MenuItem { action: Action { text: "Löschen"; shortcut: "X"; enabled: rowMenu.opened; onTriggered: table.setCategory("delete") } }
         MenuSeparator {}
-        MenuItem { text: "Rechts drehen   (R)"; onTriggered: table.rotate(90) }
-        MenuItem { text: "Links drehen   (Umschalt+R)"; onTriggered: table.rotate(-90) }
-        MenuItem { text: "Vorgeschlagene Drehung übernehmen   (D)"; enabled: table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).suggested >= 0; onTriggered: table.acceptRotation() }
+        MenuItem { action: Action { text: "Rechts drehen"; shortcut: "R"; enabled: rowMenu.opened; onTriggered: table.rotate(90) } }
+        MenuItem { action: Action { text: "Links drehen"; shortcut: "Shift+R"; enabled: rowMenu.opened; onTriggered: table.rotate(-90) } }
+        MenuItem { action: Action { text: "Vorgeschlagene Drehung übernehmen"; shortcut: "D"
+                                    enabled: rowMenu.opened && table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).suggested >= 0
+                                    onTriggered: table.acceptRotation() } }
         MenuSeparator {}
-        MenuItem { text: "Nach oben verschieben   (Alt+↑)"; onTriggered: table.moveSelection(-1) }
-        MenuItem { text: "Nach unten verschieben   (Alt+↓)"; onTriggered: table.moveSelection(1) }
+        MenuItem { action: Action { text: "Nach oben verschieben"; shortcut: "Alt+Up"; enabled: rowMenu.opened; onTriggered: table.moveSelection(-1) } }
+        MenuItem { action: Action { text: "Nach unten verschieben"; shortcut: "Alt+Down"; enabled: rowMenu.opened; onTriggered: table.moveSelection(1) } }
         MenuSeparator {}
-        MenuItem { text: "Datum und Keywords kopieren   (Strg+C)"; enabled: table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).category === "first"
-                   onTriggered: table.copyText(Backend.cellText(table.currentRow, 0)) }
+        MenuItem { action: Action { text: "Datum und Keywords kopieren"; shortcut: "Ctrl+C"
+                                    enabled: rowMenu.opened && table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).category === "first"
+                                    onTriggered: table.copyText(Backend.cellText(table.currentRow, 0)) } }
         onClosed: table.forceActiveFocus()
     }
 

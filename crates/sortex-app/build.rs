@@ -21,6 +21,7 @@ fn main() {
     CxxQtBuilder::new_qml_module(QmlModule::new("de.sortex.app").qml_files(files))
         .qt_module("Quick")
         .qt_module("Gui")
+        .qt_module("Widgets")
         .qrc_resources(["assets/sortex.svg"])
         .files(["src/backend.rs"])
         .cpp_file("cpp/platform.cpp")
