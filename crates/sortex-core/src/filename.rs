@@ -1,8 +1,8 @@
 //! The file name scheme shared by export and upload.
 //!
-//! `JJJJMMTT_keyword1_keyword2[_vN].pdf`
+//! `JJJJ-MM-TT_keyword1_keyword2[_vN].pdf`
 //!
-//! * date: 4-digit year, 2-digit month and day
+//! * date: 4-digit year, 2-digit month and day, separated by `-`
 //! * keywords separated by `_`
 //! * inside a keyword letters (umlauts included), digits and `-` are kept,
 //!   every other character (space, `_`, `&`, …) becomes `+`; runs of `+`
@@ -57,7 +57,7 @@ fn is_counter(element: &str) -> Option<u32> {
 
 /// Build the file name stem (without `.pdf`).
 pub fn build_stem(date: NaiveDate, keywords: &[String], counter: u32) -> String {
-    let mut stem = date.format("%Y%m%d").to_string();
+    let mut stem = date.format("%Y-%m-%d").to_string();
     for k in keywords {
         let s = sanitize_keyword(k);
         if s.is_empty() {
@@ -103,11 +103,11 @@ pub struct ParsedName {
 pub enum NameError {
     #[error("keine PDF-Datei")]
     NotPdf,
-    #[error("kein gültiges Datum JJJJMMTT am Anfang")]
+    #[error("kein gültiges Datum JJJJ-MM-TT am Anfang")]
     BadDate,
 }
 
-/// Parse a file name like `20261205_Versicherung_Allianz.pdf`.
+/// Parse a file name like `2026-12-05_Versicherung_Allianz.pdf`.
 pub fn parse_name(file_name: &str) -> Result<ParsedName, NameError> {
     let stem = match file_name.rsplit_once('.') {
         Some((stem, ext)) if ext.eq_ignore_ascii_case("pdf") => stem,
@@ -115,10 +115,18 @@ pub fn parse_name(file_name: &str) -> Result<ParsedName, NameError> {
     };
     let mut parts = stem.split('_');
     let date_part = parts.next().unwrap_or_default();
-    if date_part.len() != 8 || !date_part.chars().all(|c| c.is_ascii_digit()) {
+    let well_formed = date_part.len() == 10
+        && date_part.char_indices().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                c == '-'
+            } else {
+                c.is_ascii_digit()
+            }
+        });
+    if !well_formed {
         return Err(NameError::BadDate);
     }
-    let date = NaiveDate::parse_from_str(date_part, "%Y%m%d").map_err(|_| NameError::BadDate)?;
+    let date = NaiveDate::parse_from_str(date_part, "%Y-%m-%d").map_err(|_| NameError::BadDate)?;
     let mut rest: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
     let mut counter = None;
     if let Some(last) = rest.last() {
@@ -165,7 +173,7 @@ mod tests {
     fn builds_and_parses() {
         let kws = vec!["Versicherung".to_string(), "Max Mustermann".to_string()];
         let stem = build_stem(d("2026-12-05"), &kws, 1);
-        assert_eq!(stem, "20261205_Versicherung_Max+Mustermann");
+        assert_eq!(stem, "2026-12-05_Versicherung_Max+Mustermann");
         let p = parse_name(&format!("{stem}.pdf")).unwrap();
         assert_eq!(p.date, d("2026-12-05"));
         assert_eq!(p.keywords, vec!["Versicherung", "Max Mustermann"]);
@@ -175,12 +183,12 @@ mod tests {
     #[test]
     fn counter() {
         let kws = vec!["Rechnung".to_string()];
-        let mut used = vec!["20260101_rechnung.pdf".to_string()];
+        let mut used = vec!["2026-01-01_rechnung.pdf".to_string()];
         let n = build_unique_name(d("2026-01-01"), &kws, |n| used.iter().any(|u| u == n));
-        assert_eq!(n, "20260101_Rechnung_v2.pdf");
+        assert_eq!(n, "2026-01-01_Rechnung_v2.pdf");
         used.push(n.to_lowercase());
         let n = build_unique_name(d("2026-01-01"), &kws, |n| used.iter().any(|u| u == n));
-        assert_eq!(n, "20260101_Rechnung_v3.pdf");
+        assert_eq!(n, "2026-01-01_Rechnung_v3.pdf");
         let p = parse_name(&n).unwrap();
         assert_eq!(p.keywords, vec!["Rechnung"]);
         assert_eq!(p.counter, Some(3));
@@ -190,7 +198,7 @@ mod tests {
     fn keyword_like_counter_is_protected() {
         let kws = vec!["v2".to_string()];
         let stem = build_stem(d("2026-01-01"), &kws, 1);
-        assert_eq!(stem, "20260101_v2+");
+        assert_eq!(stem, "2026-01-01_v2+");
         assert_eq!(parse_name(&format!("{stem}.pdf")).unwrap().keywords, vec!["v2"]);
     }
 
@@ -198,8 +206,11 @@ mod tests {
     fn rejects() {
         assert_eq!(parse_name("foo.txt"), Err(NameError::NotPdf));
         assert_eq!(parse_name("2026_foo.pdf"), Err(NameError::BadDate));
-        assert_eq!(parse_name("20261340_foo.pdf"), Err(NameError::BadDate));
-        assert!(parse_name("20261205.pdf").unwrap().keywords.is_empty());
-        assert!(parse_name("20261205_A.PDF").is_ok());
+        assert_eq!(parse_name("2026-13-40_foo.pdf"), Err(NameError::BadDate));
+        assert_eq!(parse_name("20261205_foo.pdf"), Err(NameError::BadDate));
+        assert_eq!(parse_name("2026_12_05_foo.pdf"), Err(NameError::BadDate));
+        assert_eq!(parse_name("2026-1-5_foo.pdf"), Err(NameError::BadDate));
+        assert!(parse_name("2026-12-05.pdf").unwrap().keywords.is_empty());
+        assert!(parse_name("2026-12-05_A.PDF").is_ok());
     }
 }

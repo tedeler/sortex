@@ -2,7 +2,7 @@
 
 Hier stehen alle Entscheidungen, die bei der Umsetzung ohne Rückfrage getroffen wurden, jeweils mit Begründung. Was sich als falsch herausstellt, kann geändert werden – bitte dann hier nachtragen.
 
-Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E7–E10, G1–G3)
+Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E8–E11, G1–G3)
 
 ## Technik
 
@@ -56,10 +56,11 @@ Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten V
 | E4 | Seitennummer = laufende Nummer über alle Stapel eines Durchlaufs, gelöschte Seiten zählen mit | Lücken zeigen, wo im Papierstapel eine Seite aussortiert wurde. |
 | E5 | Erlaubte Zeichen in Keywords: Buchstaben (mit Umlauten), Ziffern, `-`; alles andere wird `+`, mehrere `+` hintereinander werden eines, `+` am Anfang/Ende entfällt | Lesbare Dateinamen, auch bei „Müller & Söhne“ → `Müller+Söhne`. |
 | E6 | Gleicher Dateiname → `_v2`, `_v3`; ein Keyword, das selbst wie `v2` aussieht, bekommt ein `+` angehängt | Zähler und Keyword sind beim Upload eindeutig unterscheidbar. |
-| E7 | Vor dem Extrahieren eine Vorschau mit Dateinamen, Seitenzahl und Seitennummern; Doppelklick springt zur ersten Seite | Fehler fallen auf, bevor Dateien entstehen (wie die Export-Vorschau im alten Programm). |
-| E8 | Statt `export_manifest.json` stehen die Dokumente mit Seitennummern in `run.json` (Feld `documents`), dazu `bericht.csv` mit Semikolon und UTF-8-BOM | Eine Beschreibung pro Run genügt; die BOM lässt LibreOffice und Excel Umlaute richtig lesen. |
-| E9 | „Export prüfen“ vergleicht Anzahl und Seitenzahl der PDFs in `export/` mit `run.json` und meldet fehlende und fremde PDFs; läuft automatisch nach jedem Extrahieren | Wie im alten Programm. Ältere `run.json` ohne `documents` werden nur auf vorhandene Dateien geprüft. |
-| E10 | Gelöschte Seiten landen mit Stempel in `geloeschte-seiten.pdf` im Run-Verzeichnis, nicht in `export/` | Nichts geht ungesehen verloren, und der Upload nimmt die Datei nicht mit. |
+| E7 | Dateinamen beginnen mit dem Datum `JJJJ-MM-TT` (z. B. `2025-11-03_Stadtwerke_Strom.pdf`); der Upload erkennt nur dieses Format | Vorgabe von Torsten (05.12.2026). Bindestriche trennen das Datum eindeutig von den durch `_` getrennten Keywords. |
+| E8 | Vor dem Extrahieren eine Vorschau mit Dateinamen, Seitenzahl und Seitennummern; Doppelklick springt zur ersten Seite | Fehler fallen auf, bevor Dateien entstehen (wie die Export-Vorschau im alten Programm). |
+| E9 | Statt `export_manifest.json` stehen die Dokumente mit Seitennummern in `run.json` (Feld `documents`), dazu `bericht.csv` mit Semikolon und UTF-8-BOM | Eine Beschreibung pro Run genügt; die BOM lässt LibreOffice und Excel Umlaute richtig lesen. |
+| E10 | „Export prüfen“ vergleicht Anzahl und Seitenzahl der PDFs in `export/` mit `run.json` und meldet fehlende und fremde PDFs; läuft automatisch nach jedem Extrahieren | Wie im alten Programm. Ältere `run.json` ohne `documents` werden nur auf vorhandene Dateien geprüft. |
+| E11 | Gelöschte Seiten landen mit Stempel in `geloeschte-seiten.pdf` im Run-Verzeichnis, nicht in `export/` | Nichts geht ungesehen verloren, und der Upload nimmt die Datei nicht mit. |
 
 ## Upload
 

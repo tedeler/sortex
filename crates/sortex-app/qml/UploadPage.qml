@@ -65,7 +65,7 @@ Rectangle {
                         id: dirField
                         Layout.fillWidth: true
                         text: Backend.uploadDir
-                        placeholderText: "Verzeichnis mit PDFs im Schema JJJJMMTT_keyword1_keyword2.pdf"
+                        placeholderText: "Verzeichnis mit PDFs im Schema JJJJ-MM-TT_keyword1_keyword2.pdf"
                         selectByMouse: true
                         onAccepted: page.scan(text)
                         font.family: sx.mono

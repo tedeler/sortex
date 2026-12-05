@@ -21,7 +21,7 @@ Geschrieben in Rust mit Qt 6 (QML), Hauptziel ist KDE Plasma 6 auf Kubuntu 26.04
 
    ```text
    <Ausgabeverzeichnis>/20261205-1336-a1b2/
-     export/                 20251103_Stadtwerke_Strom.pdf …
+     export/                 2025-11-03_Stadtwerke_Strom.pdf …
      quellen/                Kopien der Stapel-PDFs
      run.json                Quellen, Zustand jeder Seite und Liste der Dokumente
                              (über „Beschreibung laden“ wieder ladbar)
@@ -40,7 +40,7 @@ Protokoll: `sortex --log-level info --log-file ~/sortex.log` (Stufen `err`, `war
 
 ## Dateinamen
 
-`JJJJMMTT_keyword1_keyword2.pdf` – Datum mit vierstelligem Jahr, Keywords durch `_` getrennt. In Keywords bleiben Buchstaben (mit Umlauten), Ziffern und `-`; alles andere (auch Leerzeichen) wird `+`. Beim Upload wird `+` wieder zum Leerzeichen. Gleiche Namen bekommen `_v2`, `_v3`.
+`JJJJ-MM-TT_keyword1_keyword2.pdf` – Datum mit vierstelligem Jahr und Bindestrichen, Keywords durch `_` getrennt. In Keywords bleiben Buchstaben (mit Umlauten), Ziffern und `-`; alles andere (auch Leerzeichen) wird `+`. Beim Upload wird `+` wieder zum Leerzeichen. Gleiche Namen bekommen `_v2`, `_v3`.
 
 ## Paperless einrichten
 
