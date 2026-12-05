@@ -58,8 +58,8 @@ mod tests {
     fn scans_recursively() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("2025/sub")).unwrap();
-        std::fs::write(d.path().join("20250101_A_B.pdf"), b"x").unwrap();
-        std::fs::write(d.path().join("2025/sub/20250202_C.PDF"), b"x").unwrap();
+        std::fs::write(d.path().join("2025-01-01_A_B.pdf"), b"x").unwrap();
+        std::fs::write(d.path().join("2025/sub/2025-02-02_C.PDF"), b"x").unwrap();
         std::fs::write(d.path().join("2025/notes.txt"), b"x").unwrap();
         std::fs::write(d.path().join("2025/scan.pdf"), b"x").unwrap();
         let items = scan(d.path()).unwrap();
@@ -67,6 +67,6 @@ mod tests {
         assert_eq!(items.iter().filter(|i| i.parsed.is_ok()).count(), 2);
         assert_eq!(items[0].relative, "2025/scan.pdf");
         assert!(items[0].parsed.is_err());
-        assert_eq!(items[2].title(), "20250101_A_B");
+        assert_eq!(items[2].title(), "2025-01-01_A_B");
     }
 }

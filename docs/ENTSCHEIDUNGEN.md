@@ -50,6 +50,7 @@ Stand: 05.12.2026, Version 0.1.0
 | E4 | Seitennummer = laufende Nummer über alle Stapel eines Durchlaufs, gelöschte Seiten zählen mit | Lücken zeigen, wo im Papierstapel eine Seite aussortiert wurde. |
 | E5 | Erlaubte Zeichen in Keywords: Buchstaben (mit Umlauten), Ziffern, `-`; alles andere wird `+`, mehrere `+` hintereinander werden eines, `+` am Anfang/Ende entfällt | Lesbare Dateinamen, auch bei „Müller & Söhne“ → `Müller+Söhne`. |
 | E6 | Gleicher Dateiname → `_v2`, `_v3`; ein Keyword, das selbst wie `v2` aussieht, bekommt ein `+` angehängt | Zähler und Keyword sind beim Upload eindeutig unterscheidbar. |
+| E7 | Dateinamen beginnen mit dem Datum `JJJJ-MM-TT` (z. B. `2025-11-03_Stadtwerke_Strom.pdf`); der Upload erkennt nur dieses Format | Vorgabe von Torsten (05.12.2026). Bindestriche trennen das Datum eindeutig von den durch `_` getrennten Keywords. |
 
 ## Upload
 
