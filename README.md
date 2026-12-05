@@ -6,7 +6,7 @@ Geschrieben in Rust mit Qt 6 (QML), Hauptziel ist KDE Plasma 6 auf Kubuntu 26.04
 
 ## Ablauf
 
-1. **Stapel laden** (Strg+O): alle PDFs eines Scan-Durchgangs auf einmal, z. B. vier, fünf Duplex-Stapel mit 500–1000 Seiten. Sie werden zu einer durchgehenden Seitenfolge; ein Dokument darf über zwei Stapel gehen. Fehlt das Scan-Datum in einer PDF, fragt Sortex danach.
+1. **Stapel laden** (Strg+O): alle PDFs eines Scan-Durchgangs auf einmal, z. B. vier, fünf Duplex-Stapel mit 500–1000 Seiten. Sie werden zu einer durchgehenden Seitenfolge; ein Dokument darf über zwei Stapel gehen. Fehlt das Scan-Datum in einer PDF, fragt Sortex danach. Weitere Stapel zieht man einfach ins Fenster (oder Strg+Alt+O); sie kommen unten dazu.
 2. **Einordnen**: links die Tabelle mit Seitennummer, Vorschau, Datum und Keywords, rechts die große Seite (Mausrad zoomt, linke Maustaste verschiebt).
    - **F** erste Seite (grün), **S** Folgeseite (gelb), **X** löschen (rot). Nicht eingeordnete Seiten werden Folgeseiten – es reicht, die ersten Seiten zu markieren.
    - Leerseiten (auch farbiges Papier) sind schon auf „Löschen“ gesetzt; **↓/↑** überspringt sie, **Strg+↓/↑** nicht.
@@ -14,6 +14,7 @@ Geschrieben in Rust mit Qt 6 (QML), Hauptziel ist KDE Plasma 6 auf Kubuntu 26.04
    - **Enter** bearbeitet Datum oder Keywords. Datumsvorschläge kommen aus der Texterkennung der ersten Seite, Keywords werden aus Paperless vervollständigt; neue Keywords muss man bestätigen.
    - Erste Seiten ohne Datum oder Keywords sind grün-grau gestreift, **N** springt zur nächsten.
    - **Alt+↑/↓** verschiebt die Seite (oder die Auswahl), mit der Maus zieht man an der Seitennummer. Der Stempel behält die Nummer im Papierstapel.
+   - Die Tabelle ist nach **Stapeln** gegliedert. Ein Klick auf den Stapelkopf (oder Strg+Alt+←/→) klappt ihn ein und aus, „Alle einklappen“ steht über der Tabelle. Den Kopf zieht man mit der Maus an eine andere Stelle, um die Reihenfolge der Stapel zu ändern (oder Strg+Alt+↑/↓).
    - Der **Filter** über der Tabelle (Strg+Alt+1 … 4) zeigt alle Seiten, nur die Ausgabe, nur gelöschte oder nur erste Seiten.
    - **Rechtsklick** auf eine Seite öffnet ein Menü mit allen Seitenbefehlen. Eine Ziffer in der Datumsspalte beginnt sofort die Datumseingabe.
    - Die große Ansicht hat einen Rahmen in der Farbe der Seite, oben links steht die Legende.

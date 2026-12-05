@@ -2,7 +2,7 @@
 
 Hier stehen alle Entscheidungen, die bei der Umsetzung ohne Rückfrage getroffen wurden, jeweils mit Begründung. Was sich als falsch herausstellt, kann geändert werden – bitte dann hier nachtragen.
 
-Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E8–E11, G1–G4)
+Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E8–E11, G1–G4; Stapel anfügen, einklappen und ziehen: A20–A23)
 
 ## Technik
 
@@ -45,6 +45,10 @@ Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten V
 | A17 | Filter (alle / Ausgabe / gelöscht / erste Seiten) blendet Zeilen nur aus; Befehle wirken nur auf sichtbare ausgewählte Zeilen, Verschieben auf den ganzen markierten Bereich | Versteckte Seiten sollen nicht versehentlich umkategorisiert werden; beim Verschieben darf der Block nicht auseinanderfallen. |
 | A18 | **Entf** in der Seiten-Spalte setzt „Löschen“ (wie X), in Datum und Keywords leert es die Zelle | Altes Verhalten des Visual PDF Splitter, ohne das Leeren von Zellen zu verlieren. |
 | A19 | Eine Ziffer in der Datumsspalte öffnet die Datumseingabe mit dieser Ziffer | Wie im alten Programm, spart Enter vor jedem Datum. |
+| A20 | Ins Fenster gezogene PDFs werden **unten angefügt**, wenn schon Stapel geladen sind (sonst wie „Stapel laden“); mehrere auf einmal untereinander nach Dateiname. Ein schon geladener Stapel (gleicher Pfad) wird übersprungen. „Stapel laden“ (Strg+O) ersetzt weiterhin alles, „Stapel unten anfügen“ (Strg+Alt+O) fügt an | Vorgabe von Torsten (05.12.2026). Anfügen lässt sich rückgängig machen, nichts geht verloren, daher ohne Rückfrage. Doppelt geladene Stapel würden jede Seite zweimal exportieren. |
+| A21 | Die Tabelle ist nach Stapeln **einklappbar**: Klick auf den Stapelkopf, Strg+Alt+←/→ für den Stapel der aktuellen Seite, „Alle einklappen/ausklappen“ über der Tabelle. Der Zustand gilt je Datei und wird nicht gespeichert | Bei 4–5 Stapeln mit je mehreren hundert Seiten hilft der Überblick; als Ansichtssache gehört der Zustand nicht in die Beschreibung. |
+| A22 | Liegt die aktuelle Seite in einem eingeklappten Stapel, bleibt sie aktuell; der Stapelkopf bekommt den Fokusrahmen. ↓/↑ gehen zur nächsten sichtbaren Seite, Seitenbefehle und Bearbeiten wirken auf eingeklappte Seiten nicht | So klappt Strg+Alt+→ denselben Stapel wieder auf, und unsichtbare Seiten werden nicht versehentlich geändert (wie beim Filter, A17). |
+| A23 | Stapel **per Ziehen am Kopf** umsortieren. Während des Ziehens sind alle Stapel kurz eingeklappt, danach gilt wieder der vorige Zustand; eine Linie zeigt die Zielposition. Die aktuelle Seite bleibt beim Umsortieren ausgewählt | Bei aufgeklappten Stapeln mit hunderten Seiten wäre das Ziel sonst nicht im Bild. Die Seitennummern (Stempel) folgen wie bisher der Stapelreihenfolge (A15, E4). |
 
 ## Export
 

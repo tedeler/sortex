@@ -19,6 +19,7 @@ Item {
     required property int row
     required property int num
     required property int srcPage
+    required property string srcPath
     required property string category
     required property int rot
     required property int suggested
