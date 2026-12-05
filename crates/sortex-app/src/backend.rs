@@ -43,6 +43,7 @@ pub mod qobject {
         #[qproperty(i32, upload_failed_count)]
         #[qproperty(QString, last_run_dir)]
         #[qproperty(bool, keyring_available)]
+        #[qproperty(QString, recent_files)]
         type Backend = super::BackendRust;
     }
 
@@ -128,6 +129,16 @@ pub mod qobject {
         #[qinvokable]
         fn move_source(self: Pin<&mut Backend>, source: i32, dir: i32);
         #[qinvokable]
+        fn move_rows(self: Pin<&mut Backend>, rows: QString, dir: i32) -> QString;
+        #[qinvokable]
+        fn move_rows_to(self: Pin<&mut Backend>, rows: QString, target: i32) -> QString;
+        #[qinvokable]
+        fn export_plan(self: &Backend) -> QString;
+        #[qinvokable]
+        fn verify_run(self: &Backend, url: QString) -> QString;
+        #[qinvokable]
+        fn clear_recent_files(self: Pin<&mut Backend>);
+        #[qinvokable]
         fn sources_json(self: &Backend) -> QString;
         #[qinvokable]
         fn extract(self: Pin<&mut Backend>);
@@ -175,7 +186,7 @@ use sortex_core::model::{Category, Project, Source};
 use sortex_core::paperless::{self, TaskState};
 use sortex_core::runfile::{self, RunFile, UploadRecord};
 use sortex_core::settings::{self, Settings};
-use sortex_core::{dates, filename, update, uploadsrc};
+use sortex_core::{dates, export, filename, log, update, uploadsrc};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -254,6 +265,7 @@ pub struct BackendRust {
     upload_failed_count: i32,
     last_run_dir: QString,
     keyring_available: bool,
+    recent_files: QString,
     st: State,
 }
 
@@ -286,6 +298,7 @@ impl Default for BackendRust {
             upload_failed_count: 0,
             last_run_dir: QString::from(settings.last_run_dir.as_str()),
             keyring_available: true,
+            recent_files: QString::from(serde_json::to_string(&settings.recent_files).unwrap_or_default().as_str()),
             st: State { settings, keywords: settings::load_keyword_cache(), ..Default::default() },
         }
     }
@@ -345,6 +358,21 @@ fn key_of(project: &Project, row: usize) -> Option<Key> {
     Some((project.sources.get(p.source)?.path.clone(), p.page))
 }
 
+/// "1–3, 7, 9–10" for a list of page numbers.
+fn compact_numbers(nums: &[usize]) -> String {
+    let mut parts: Vec<String> = vec![];
+    let mut i = 0;
+    while i < nums.len() {
+        let mut j = i;
+        while j + 1 < nums.len() && nums[j + 1] == nums[j] + 1 {
+            j += 1;
+        }
+        parts.push(if j > i { format!("{}–{}", nums[i], nums[j]) } else { nums[i].to_string() });
+        i = j + 1;
+    }
+    parts.join(", ")
+}
+
 fn new_upload_id() -> String {
     runfile::new_run_id()
 }
@@ -355,6 +383,11 @@ impl qobject::Backend {
     }
 
     fn toast(mut self: Pin<&mut Self>, kind: &str, text: &str) {
+        match kind {
+            "error" => log::error(text),
+            "warning" => log::warn(text),
+            _ => log::info(text),
+        }
         self.as_mut().message(qs(kind), qs(text));
     }
 
@@ -633,6 +666,7 @@ impl qobject::Backend {
             let _ = st.settings.save();
         }
         let project = Project::new(sources);
+        log::info(format!("{} Stapel geladen, {} Seiten", project.sources.len(), project.pages.len()));
         self.as_mut().install_project(project, true, None);
         QString::default()
     }
@@ -641,10 +675,34 @@ impl qobject::Backend {
         let path = url_to_path(&url.to_string());
         let project = match RunFile::load(&path).and_then(|rf| rf.to_project(&path)) {
             Ok(p) => p,
-            Err(e) => return qs(format!("{e:#}")),
+            Err(e) => {
+                log::warn(format!("Beschreibung {} nicht ladbar: {e:#}", path.display()));
+                return qs(format!("{e:#}"));
+            }
         };
+        log::info(format!("Beschreibung geladen: {} ({} Seiten)", path.display(), project.pages.len()));
+        self.as_mut().add_recent(&path);
         self.as_mut().install_project(project, false, Some(path));
         QString::default()
+    }
+
+    fn add_recent(mut self: Pin<&mut Self>, path: &Path) {
+        let list = {
+            let st = self.as_mut().st();
+            st.settings.add_recent(path);
+            let _ = st.settings.save();
+            serde_json::to_string(&st.settings.recent_files).unwrap_or_default()
+        };
+        self.as_mut().set_recent_files(qs(list));
+    }
+
+    pub fn clear_recent_files(mut self: Pin<&mut Self>) {
+        {
+            let st = self.as_mut().st();
+            st.settings.recent_files.clear();
+            let _ = st.settings.save();
+        }
+        self.as_mut().set_recent_files(qs("[]"));
     }
 
     pub fn save_project(mut self: Pin<&mut Self>, url: QString) -> QString {
@@ -666,6 +724,7 @@ impl qobject::Backend {
             return qs(format!("{e:#}"));
         }
         self.as_mut().st().save_path = Some(path.clone());
+        self.as_mut().add_recent(&path);
         self.as_mut().set_dirty(false);
         let _ = std::fs::remove_file(settings::autosave_file());
         self.as_mut().toast("info", &format!("Gespeichert: {}", path.display()));
@@ -927,6 +986,88 @@ impl qobject::Backend {
         self.edit(|p| p.move_source(source.max(0) as usize, dir.signum()));
     }
 
+    pub fn move_rows(self: Pin<&mut Self>, rows: QString, dir: i32) -> QString {
+        let rows = parse_rows(&rows);
+        let mut moved = vec![];
+        self.edit(|p| {
+            moved = p.move_rows(&rows, dir.signum());
+            !moved.is_empty()
+        });
+        qs(serde_json::to_string(&moved).unwrap_or_default())
+    }
+
+    pub fn move_rows_to(self: Pin<&mut Self>, rows: QString, target: i32) -> QString {
+        let rows = parse_rows(&rows);
+        let mut moved = vec![];
+        self.edit(|p| {
+            moved = p.move_rows_to(&rows, target.max(0) as usize);
+            !moved.is_empty()
+        });
+        qs(serde_json::to_string(&moved).unwrap_or_default())
+    }
+
+    /// The documents as they would be extracted now (for the preview).
+    pub fn export_plan(&self) -> QString {
+        let p = &self.rust().st.project;
+        let docs = export::plan(p, |_| false);
+        let list: Vec<Value> = docs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                json!({
+                    "no": i + 1,
+                    "file": d.file_name,
+                    "date": d.date.map(dates::display).unwrap_or_default(),
+                    "keywords": d.keywords.join(", "),
+                    "pages": d.rows.len(),
+                    "numbers": compact_numbers(&d.numbers),
+                    "firstRow": d.first_row,
+                    "complete": d.date.is_some() && !d.keywords.is_empty(),
+                })
+            })
+            .collect();
+        let deleted = p.pages.iter().filter(|pg| pg.category == Category::Delete).count();
+        let exported: usize = docs.iter().map(|d| d.rows.len()).sum();
+        let duplicates = docs.iter().filter(|d| d.file_name.trim_end_matches(".pdf").rsplit('_').next().is_some_and(|e| e.starts_with('v') && e[1..].parse::<u32>().is_ok_and(|n| n >= 2))).count();
+        qs(json!({
+            "documents": list,
+            "pages": p.pages.len(),
+            "exported": exported,
+            "deleted": deleted,
+            "duplicates": duplicates,
+            "reordered": p.is_reordered(),
+        })
+        .to_string())
+    }
+
+    /// Compare a run directory with its run.json ("Export prüfen").
+    pub fn verify_run(&self, url: QString) -> QString {
+        let path = url_to_path(&url.to_string());
+        let Some(json_path) = runfile::find_run_json(&path) else {
+            return qs(json!({"error": format!("In {} gibt es keine run.json", path.display())}).to_string());
+        };
+        match runfile::verify(&json_path) {
+            Ok(v) => {
+                if v.ok() {
+                    log::info(format!("Export geprüft: {} in Ordnung", json_path.display()));
+                } else {
+                    log::warn(format!("Export geprüft: {}: {}", json_path.display(), v.problems.join("; ")));
+                }
+                qs(json!({
+                    "ok": v.ok(),
+                    "runDir": json_path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                    "expectedDocuments": v.expected_documents,
+                    "foundDocuments": v.found_documents,
+                    "expectedPages": v.expected_pages,
+                    "foundPages": v.found_pages,
+                    "problems": v.problems,
+                })
+                .to_string())
+            }
+            Err(e) => qs(json!({"error": format!("{e:#}")}).to_string()),
+        }
+    }
+
     pub fn sources_json(&self) -> QString {
         let p = &self.rust().st.project;
         let list: Vec<Value> = p
@@ -978,6 +1119,8 @@ impl qobject::Backend {
                         b.as_mut().set_dirty(false);
                         b.as_mut().set_last_run_dir(qs(&export));
                         b.as_mut().set_upload_dir(qs(&export));
+                        log::info(format!("{} Dokumente extrahiert nach {}", r.documents.len(), r.run_dir.display()));
+                        b.as_mut().add_recent(&r.json_path);
                         let run_dir = r.run_dir.to_string_lossy().into_owned();
                         b.as_mut().extract_finished(qs(&run_dir), r.documents.len() as i32);
                     }
@@ -1014,6 +1157,7 @@ impl qobject::Backend {
             let st = self.as_mut().st();
             s.last_run_dir = st.settings.last_run_dir.clone();
             s.last_open_dir = st.settings.last_open_dir.clone();
+            s.recent_files = st.settings.recent_files.clone();
         }
         let token = v["token"].as_str().unwrap_or("").trim().to_string();
         let remove = v["removeToken"].as_bool().unwrap_or(false);

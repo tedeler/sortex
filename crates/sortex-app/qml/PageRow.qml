@@ -12,6 +12,7 @@ Item {
     property bool isSelected: false
     property int currentColumn: 1
     property bool editing: false
+    property bool shown: true             // false = hidden by the filter
 
     // model roles
     required property int index
@@ -32,7 +33,8 @@ Item {
     readonly property bool incomplete: isFirst && !complete
     readonly property color catColor: sx.categoryColor(category)
 
-    height: sx.rowHeight
+    height: shown ? sx.rowHeight : 0
+    visible: shown
     width: ListView.view ? ListView.view.width : 400
 
     Rectangle {
@@ -242,6 +244,38 @@ Item {
         border.color: sx.tint(sx.accent, 0.55)
     }
 
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (eventPoint, button) => root.view.openContextMenu(root.index, root, eventPoint.position.x, eventPoint.position.y)
+    }
+    // drag handle: number column. Drag to move the page (or the selection).
+    MouseArea {
+        id: handle
+        x: 0; y: 0; width: 12 + root.view.colNum; height: parent.height
+        z: 10
+        acceptedButtons: Qt.LeftButton
+        preventStealing: true
+        cursorShape: dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property bool dragging: false
+        property real pressY: 0
+        onPressed: (mouse) => { pressY = mouse.y; dragging = false }
+        onPositionChanged: (mouse) => {
+            if (!dragging && Math.abs(mouse.y - pressY) > 8) { dragging = true; root.view.beginDrag(root.index) }
+            if (dragging) {
+                const p = mapToItem(root.ListView.view, mouse.x, mouse.y)
+                root.view.dragMove(p.y)
+            }
+        }
+        onReleased: (mouse) => {
+            if (dragging) { dragging = false; root.view.endDrag() }
+            else root.view.clickRow(root.index, root.view.currentColumn, mouse.modifiers)
+        }
+        onCanceled: { dragging = false; root.view.dragFrom = -1; root.view.dropIndex = -1 }
+        ToolTip.visible: containsMouse && !pressed
+        ToolTip.delay: 900
+        ToolTip.text: "Ziehen verschiebt die Seite (Alt+↑/↓)"
+        hoverEnabled: true
+    }
     TapHandler {
         acceptedButtons: Qt.LeftButton
         onTapped: (eventPoint, button) => {

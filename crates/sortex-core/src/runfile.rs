@@ -5,7 +5,10 @@
 //!   20261205-1336-a1b2/
 //!     export/      single PDFs
 //!     quellen/     copies of the stack PDFs
-//!     run.json     sources + state of every page (+ upload record)
+//!     run.json     sources + state of every page + exported documents
+//!                  (+ upload record)
+//!     bericht.csv  list of the documents (file, date, keywords, pages)
+//!     geloeschte-seiten.pdf   all deleted pages, only if there are any
 //! ```
 //!
 //! The same JSON format is used for "Datei speichern" and for the autosave.
@@ -31,6 +34,12 @@ pub struct RunFile {
     pub pages: Vec<RunPage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported: Vec<String>,
+    /// Details of the exported documents, used by "Export prüfen".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<RunDocument>,
+    /// Number of pages in `geloeschte-seiten.pdf` (0 = no such file).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub deleted_pages: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<UploadRecord>,
 }
@@ -59,6 +68,22 @@ pub struct RunPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_rotation: Option<u16>,
 }
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RunDocument {
+    pub file: String,
+    pub date: Option<NaiveDate>,
+    pub keywords: Vec<String>,
+    /// Stamp numbers of the pages (position in the paper stack).
+    pub pages: Vec<usize>,
+}
+
+pub const REPORT_FILE: &str = "bericht.csv";
+pub const DELETED_FILE: &str = "geloeschte-seiten.pdf";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UploadRecord {
@@ -100,6 +125,8 @@ impl RunFile {
                 })
                 .collect(),
             exported: vec![],
+            documents: vec![],
+            deleted_pages: 0,
             uploads: vec![],
         }
     }
@@ -190,7 +217,9 @@ pub fn extract(project: &Project, output_root: &Path, progress: impl FnMut(usize
         bail!("Das Run-Verzeichnis {} gibt es schon", run_dir.display());
     }
     let export_dir = run_dir.join("export");
+    let planned = export::plan(project, |_| false);
     let documents = export::export_documents(project, &export_dir, progress)?;
+    let deleted_pages = export::export_deleted(project, &run_dir.join(DELETED_FILE))?;
     let copies = export::copy_sources(project, &run_dir.join("quellen"))?;
     let mut copied = project.clone();
     for (s, p) in copied.sources.iter_mut().zip(copies) {
@@ -199,8 +228,116 @@ pub fn extract(project: &Project, output_root: &Path, progress: impl FnMut(usize
     let json_path = run_dir.join("run.json");
     let mut rf = RunFile::from_project(&copied, &json_path, Some(run_id.clone()));
     rf.exported = documents.iter().map(|d| d.file_name.clone()).collect();
+    rf.documents = documents
+        .iter()
+        .zip(&planned)
+        .map(|(d, p)| RunDocument {
+            file: d.file_name.clone(),
+            date: p.date,
+            keywords: p.keywords.clone(),
+            pages: p.numbers.clone(),
+        })
+        .collect();
+    rf.deleted_pages = deleted_pages;
     rf.save(&json_path)?;
+    let mut report = planned.clone();
+    for (r, d) in report.iter_mut().zip(&documents) {
+        r.file_name = d.file_name.clone();
+    }
+    std::fs::write(run_dir.join(REPORT_FILE), export::report_csv(&report))?;
     Ok(RunResult { run_id, run_dir, export_dir, json_path, documents })
+}
+
+/// Result of comparing a run directory with its `run.json`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Verification {
+    pub expected_documents: usize,
+    pub found_documents: usize,
+    pub expected_pages: usize,
+    pub found_pages: usize,
+    pub problems: Vec<String>,
+}
+
+impl Verification {
+    pub fn ok(&self) -> bool {
+        self.problems.is_empty()
+    }
+}
+
+/// Find the run.json for a path the user picked: the run directory, its
+/// `export` directory or the run.json itself.
+pub fn find_run_json(path: &Path) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    let direct = path.join("run.json");
+    if direct.exists() {
+        return Some(direct);
+    }
+    run_json_for_export_dir(path)
+}
+
+/// Check that every document listed in run.json exists in `export/` with the
+/// expected number of pages, and that there are no other PDFs.
+pub fn verify(json_path: &Path) -> Result<Verification> {
+    let rf = RunFile::load(json_path)?;
+    let run_dir = json_path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let export_dir = run_dir.join("export");
+    let mut v = Verification::default();
+    if rf.documents.is_empty() && rf.exported.is_empty() {
+        bail!("{} beschreibt keinen extrahierten Durchlauf", json_path.display());
+    }
+    let expected: Vec<(String, Option<usize>)> = if rf.documents.is_empty() {
+        // older run.json: only the names are known
+        rf.exported.iter().map(|f| (f.clone(), None)).collect()
+    } else {
+        rf.documents.iter().map(|d| (d.file.clone(), Some(d.pages.len()))).collect()
+    };
+    v.expected_documents = expected.len();
+    for (file, pages) in &expected {
+        v.expected_pages += pages.unwrap_or(0);
+        let path = export_dir.join(file);
+        if !path.exists() {
+            v.problems.push(format!("{file}: Datei fehlt"));
+            continue;
+        }
+        v.found_documents += 1;
+        match export::page_count(&path) {
+            Ok(n) => {
+                v.found_pages += n;
+                if let Some(p) = pages {
+                    if *p != n {
+                        v.problems.push(format!("{file}: erwartet {p} Seiten, gefunden {n}"));
+                    }
+                }
+            }
+            Err(e) => v.problems.push(format!("{file}: {e:#}")),
+        }
+    }
+    if rf.documents.is_empty() {
+        v.expected_pages = v.found_pages;
+    }
+    let names: std::collections::HashSet<String> = expected.iter().map(|(f, _)| f.to_lowercase()).collect();
+    if let Ok(entries) = std::fs::read_dir(&export_dir) {
+        let mut extra: Vec<String> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.to_lowercase().ends_with(".pdf") && !names.contains(&n.to_lowercase()))
+            .collect();
+        extra.sort();
+        for n in extra {
+            v.problems.push(format!("{n}: unerwartete Datei im Export"));
+        }
+    }
+    if rf.deleted_pages > 0 {
+        let path = run_dir.join(DELETED_FILE);
+        match export::page_count(&path) {
+            Ok(n) if n == rf.deleted_pages => {}
+            Ok(n) => v.problems.push(format!("{DELETED_FILE}: erwartet {} Seiten, gefunden {n}", rf.deleted_pages)),
+            Err(_) => v.problems.push(format!("{DELETED_FILE}: Datei fehlt")),
+        }
+    }
+    Ok(v)
 }
 
 /// If `dir` is the export directory of a run, return the run.json next to it.

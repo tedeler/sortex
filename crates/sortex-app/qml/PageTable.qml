@@ -12,6 +12,11 @@ FocusScope {
     property int anchorRow: -1
     property int currentColumn: 1          // 0 = page, 1 = date, 2 = keywords
     property bool editing: false
+    readonly property bool menuOpen: rowMenu.opened
+    property string filter: "all"         // all, output, deleted, first
+    property string pendingText: ""       // typed into a cell before the editor opened
+    property int dragFrom: -1             // row where a drag started
+    property int dropIndex: -1            // insert position while dragging
     readonly property int colNum: 84
     readonly property int colThumb: 84
     readonly property int colDate: 122
@@ -23,8 +28,50 @@ FocusScope {
     signal pasteRequested()
 
     ListModel { id: pageModel }
+    // number of rows that pass the filter (updated on model changes)
+    property int filterCount: 0
+    function updateFilterCount() { filterCount = visibleCount() }
+    onFilterChanged: updateFilterCount()
+    Connections {
+        target: pageModel
+        function onCountChanged() { table.updateFilterCount() }
+        function onDataChanged() { table.updateFilterCount() }
+    }
 
     function rowData(i) { return i >= 0 && i < pageModel.count ? pageModel.get(i) : null }
+
+    // --- filter
+    readonly property var filterNames: ({ all: "Alle Seiten", output: "Nur Ausgabe", deleted: "Nur gelöschte", first: "Nur erste Seiten" })
+    function categoryPasses(cat) {
+        if (filter === "output") return cat !== "delete"
+        if (filter === "deleted") return cat === "delete"
+        if (filter === "first") return cat === "first"
+        return true
+    }
+    function passes(i) { const d = rowData(i); return d !== null && categoryPasses(d.category) }
+    // nearest visible row from `row` in direction dir (0 = both)
+    function nearestVisible(row, dir) {
+        if (pageModel.count === 0) return -1
+        row = Math.max(0, Math.min(pageModel.count - 1, row))
+        if (passes(row)) return row
+        for (let k = 1; k < pageModel.count; k++) {
+            if (dir >= 0 && row + k < pageModel.count && passes(row + k)) return row + k
+            if (dir <= 0 && row - k >= 0 && passes(row - k)) return row - k
+        }
+        return -1
+    }
+    function visibleCount() {
+        let n = 0
+        for (let i = 0; i < pageModel.count; i++) if (passes(i)) n++
+        return n
+    }
+    function setFilter(f) {
+        filter = f
+        const r = nearestVisible(currentRow < 0 ? 0 : currentRow, 0)
+        if (r >= 0) setCurrent(r, false)
+        else { currentRow = -1; anchorRow = -1 }
+        toast("info", "Filter: " + filterNames[f])
+    }
 
     function reload() {
         const rows = JSON.parse(Backend.pagesJson())
@@ -49,10 +96,18 @@ FocusScope {
         const a = anchorRow < 0 ? currentRow : anchorRow
         const lo = Math.min(a, currentRow), hi = Math.max(a, currentRow)
         const out = []
-        for (let i = lo; i <= hi; i++) out.push(i)
+        for (let i = lo; i <= hi; i++) if (passes(i)) out.push(i)
         return out
     }
     function selectedJson() { return JSON.stringify(selectedRows()) }
+    // the whole selected range, including rows hidden by the filter (for moving)
+    function rangeRows() {
+        if (currentRow < 0) return []
+        const a = anchorRow < 0 ? currentRow : anchorRow
+        const out = []
+        for (let i = Math.min(a, currentRow); i <= Math.max(a, currentRow); i++) out.push(i)
+        return out
+    }
     function isSelected(i) {
         if (currentRow < 0) return false
         const a = anchorRow < 0 ? currentRow : anchorRow
@@ -62,6 +117,7 @@ FocusScope {
     function setCurrent(row, extend) {
         if (pageModel.count === 0) return
         row = Math.max(0, Math.min(pageModel.count - 1, row))
+        if (!passes(row)) { const v = nearestVisible(row, 0); if (v < 0) return; row = v }
         if (!extend) anchorRow = row
         currentRow = row
         list.positionViewAtIndex(row, ListView.Contain)
@@ -73,11 +129,110 @@ FocusScope {
         table.forceActiveFocus()
     }
     function step(dir, skipDeleted, extend) {
-        if (currentRow < 0) { setCurrent(0, false); return }
-        setCurrent(Backend.step(currentRow, dir, skipDeleted), extend)
+        if (currentRow < 0) { setCurrent(nearestVisible(0, 1), false); return }
+        // the "deleted" filter shows only deleted rows: never skip them there
+        const skip = skipDeleted && filter !== "deleted"
+        let r = currentRow
+        for (;;) {
+            const n = Backend.step(r, dir, skip)
+            if (n === r) return
+            r = n
+            if (passes(r)) break
+        }
+        setCurrent(r, extend)
     }
     function jumpBy(n) {
-        setCurrent(currentRow + n, false)
+        let r = currentRow, left = Math.abs(n)
+        const dir = n > 0 ? 1 : -1
+        while (left > 0) {
+            const next = nearestVisible(r + dir, dir)
+            if (next < 0 || (dir > 0 ? next <= r : next >= r)) break
+            r = next; left--
+        }
+        setCurrent(r, false)
+    }
+
+    // --- moving pages
+    function moveSelection(dir) {
+        if (currentRow < 0) return
+        const rows = rangeRows()
+        if (rows.length === 0) return
+        const curIsLast = currentRow >= (anchorRow < 0 ? currentRow : anchorRow)
+        const moved = JSON.parse(Backend.moveRows(JSON.stringify(rows), dir))
+        if (moved.length === 0) return
+        selectMoved(moved, curIsLast)
+    }
+    function selectMoved(moved, curIsLast) {
+        anchorRow = curIsLast ? moved[0] : moved[moved.length - 1]
+        currentRow = curIsLast ? moved[moved.length - 1] : moved[0]
+        list.positionViewAtIndex(currentRow, ListView.Contain)
+    }
+    function beginDrag(row) {
+        if (editing) commitOrCancel()
+        if (!isSelected(row)) setCurrent(row, false)
+        dragFrom = row
+        dropIndex = -1
+    }
+    function dragMove(yInList) {
+        if (dragFrom < 0) return
+        if (yInList < 40) list.contentY = Math.max(0, list.contentY - 24)
+        else if (yInList > list.height - 40) list.contentY = Math.min(Math.max(0, list.contentHeight - list.height), list.contentY + 24)
+        const y = list.contentY + yInList
+        const i = list.indexAt(10, y)
+        if (i < 0) return
+        const item = list.itemAtIndex(i)
+        if (!item) return
+        dropIndex = y > item.y + item.height / 2 ? i + 1 : i
+    }
+    function endDrag() {
+        const from = dragFrom, to = dropIndex
+        dragFrom = -1; dropIndex = -1
+        if (from < 0 || to < 0) return
+        const rows = isSelected(from) ? rangeRows() : [from]
+        // target position counted after removing the moved rows
+        let target = to
+        for (let i = 0; i < rows.length; i++) if (rows[i] < to) target--
+        const moved = JSON.parse(Backend.moveRowsTo(JSON.stringify(rows), Math.max(0, target)))
+        if (moved.length > 0) selectMoved(moved, true)
+    }
+    function dropIndicatorY() {
+        if (dropIndex < 0) return -1
+        const below = dropIndex >= pageModel.count
+        const item = list.itemAtIndex(below ? pageModel.count - 1 : dropIndex)
+        if (!item) return -1
+        // the indicator lives in the list's content item: content coordinates
+        return below ? item.y + item.height : item.y
+    }
+
+    // --- context menu (right click on a row)
+    function openContextMenu(row, item, x, y) {
+        if (editing) commitOrCancel()
+        if (!isSelected(row)) setCurrent(row, false)
+        table.forceActiveFocus()
+        rowMenu.popup(item, x, y)
+    }
+    Menu {
+        id: rowMenu
+        width: 360
+        // the shortcuts only show here (right-aligned) and act while this menu is open;
+        // otherwise the main window's actions handle the same keys
+        MenuItem { action: Action { text: "Erste Seite"; shortcut: "F"; enabled: rowMenu.opened; onTriggered: table.setCategory("first") } }
+        MenuItem { action: Action { text: "Folgeseite"; shortcut: "S"; enabled: rowMenu.opened; onTriggered: table.setCategory("follow") } }
+        MenuItem { action: Action { text: "Löschen"; shortcut: "X"; enabled: rowMenu.opened; onTriggered: table.setCategory("delete") } }
+        MenuSeparator {}
+        MenuItem { action: Action { text: "Rechts drehen"; shortcut: "R"; enabled: rowMenu.opened; onTriggered: table.rotate(90) } }
+        MenuItem { action: Action { text: "Links drehen"; shortcut: "Shift+R"; enabled: rowMenu.opened; onTriggered: table.rotate(-90) } }
+        MenuItem { action: Action { text: "Vorgeschlagene Drehung übernehmen"; shortcut: "D"
+                                    enabled: rowMenu.opened && table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).suggested >= 0
+                                    onTriggered: table.acceptRotation() } }
+        MenuSeparator {}
+        MenuItem { action: Action { text: "Nach oben verschieben"; shortcut: "Alt+Up"; enabled: rowMenu.opened; onTriggered: table.moveSelection(-1) } }
+        MenuItem { action: Action { text: "Nach unten verschieben"; shortcut: "Alt+Down"; enabled: rowMenu.opened; onTriggered: table.moveSelection(1) } }
+        MenuSeparator {}
+        MenuItem { action: Action { text: "Datum und Keywords kopieren"; shortcut: "Ctrl+C"
+                                    enabled: rowMenu.opened && table.currentRow >= 0 && table.rowData(table.currentRow) !== null && table.rowData(table.currentRow).category === "first"
+                                    onTriggered: table.copyText(Backend.cellText(table.currentRow, 0)) } }
+        onClosed: table.forceActiveFocus()
     }
 
     // --- commands (also used by the menu actions)
@@ -112,6 +267,7 @@ FocusScope {
         if (currentRow < 0 || editing) return
         const d = rowData(currentRow)
         if (d.category !== "first") {
+            pendingText = ""
             toast("info", "Datum und Keywords gibt es nur auf ersten Seiten (F).")
             return
         }
@@ -153,7 +309,19 @@ FocusScope {
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const alt = (event.modifiers & Qt.AltModifier) !== 0
+        if (alt && !ctrl && !shift && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            moveSelection(event.key === Qt.Key_Up ? -1 : 1)
+            event.accepted = true
+            return
+        }
         if (alt) return
+        // typing a digit in the date column starts the date input with it
+        if (!ctrl && currentColumn === 1 && event.text.length === 1 && event.text >= "0" && event.text <= "9") {
+            pendingText = event.text
+            startEdit()
+            event.accepted = true
+            return
+        }
         switch (event.key) {
         case Qt.Key_Down: step(1, !ctrl, shift); break
         case Qt.Key_Up: step(-1, !ctrl, shift); break
@@ -169,6 +337,9 @@ FocusScope {
         case Qt.Key_Enter:
         case Qt.Key_F2: startEdit(); break
         case Qt.Key_Delete:
+            // in the page column Entf marks the page as deleted (like X)
+            if (currentColumn === 0) setCategory("delete"); else clearCells()
+            break
         case Qt.Key_Backspace: clearCells(); break
         // single-key commands (also in the "Seite" menu)
         case Qt.Key_F: if (ctrl) return; setCategory("first"); break
@@ -196,7 +367,12 @@ FocusScope {
                 font.pixelSize: 14
                 placeholderText: "TT.MM.JJJJ"
                 text: table.rowData(table.currentRow) ? table.rowData(table.currentRow).date : ""
-                Component.onCompleted: { forceActiveFocus(); selectAll(); if (de.suggestions.length > 0) pop.open() }
+                Component.onCompleted: {
+                    forceActiveFocus()
+                    if (table.pendingText !== "") { text = table.pendingText; cursorPosition = text.length; table.pendingText = "" }
+                    else selectAll()
+                    if (de.suggestions.length > 0) pop.open()
+                }
                 onTextEdited: de.highlighted = -1
                 Keys.onPressed: (event) => {
                     if (event.key === Qt.Key_Down && de.suggestions.length > 0) {
@@ -327,6 +503,43 @@ FocusScope {
         anchors.fill: parent
         spacing: 0
 
+        // filter bar
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 40
+            color: sx.surface
+            visible: pageModel.count > 0
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10; anchors.rightMargin: 10
+                spacing: 4
+                Label { text: "Zeigen:"; color: sx.muted; font.pixelSize: 12; rightPadding: 4 }
+                Repeater {
+                    model: [["all", "Alle", "Strg+Alt+1"], ["output", "Ausgabe", "Strg+Alt+2"], ["deleted", "Gelöscht", "Strg+Alt+3"], ["first", "Erste Seiten", "Strg+Alt+4"]]
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool active: table.filter === modelData[0]
+                        radius: 14; height: 28
+                        width: flbl.implicitWidth + 24
+                        color: active ? sx.tint(sx.accent, 0.18) : "transparent"
+                        border.color: active ? sx.accent : sx.border
+                        Label { id: flbl; anchors.centerIn: parent; text: parent.modelData[1]; font.pixelSize: 12
+                                color: parent.active ? sx.accent : sx.text; font.weight: parent.active ? Font.DemiBold : Font.Normal }
+                        TapHandler { onTapped: { table.setFilter(parent.modelData[0]); table.forceActiveFocus() } }
+                        ToolTip.visible: fhov.hovered; ToolTip.text: modelData[2]
+                        HoverHandler { id: fhov }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Label {
+                    visible: table.filter !== "all"
+                    text: table.filterCount + " von " + pageModel.count + " Seiten"
+                    color: sx.muted; font.pixelSize: 12
+                }
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: sx.border }
+        }
+
         // header
         Rectangle {
             Layout.fillWidth: true
@@ -357,6 +570,14 @@ FocusScope {
             keyNavigationEnabled: false
             activeFocusOnTab: false
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // insert position while dragging pages
+            Rectangle {
+                z: 20
+                visible: table.dragFrom >= 0 && table.dropIndex >= 0
+                y: table.dropIndex >= 0 ? table.dropIndicatorY() - 2 : 0
+                width: list.width; height: 4; radius: 2
+                color: sx.accent
+            }
             section.property: "stack"
             section.criteria: ViewSection.FullString
             section.delegate: Rectangle {
@@ -393,6 +614,7 @@ FocusScope {
             delegate: PageRow {
                 id: rowItem
                 view: table
+                shown: table.categoryPasses(category)
                 isCurrent: index === table.currentRow
                 isSelected: table.isSelected(index) && (table.anchorRow !== table.currentRow)
                 currentColumn: table.currentColumn
@@ -417,6 +639,15 @@ FocusScope {
                     z: 5
                 }
             }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: pageModel.count > 0 && table.filterCount === 0
+            horizontalAlignment: Text.AlignHCenter
+            topPadding: 30; bottomPadding: 30
+            text: "Keine Seiten für den Filter „" + table.filterNames[table.filter] + "“"
+            color: sx.muted
         }
 
         // empty state

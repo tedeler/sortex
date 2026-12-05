@@ -19,6 +19,8 @@ pub struct Settings {
     pub update_url: String,
     pub last_run_dir: String,
     pub last_open_dir: String,
+    /// Recently opened or saved descriptions (run.json), newest first.
+    pub recent_files: Vec<String>,
 }
 
 /// Where releases come from.
@@ -37,6 +39,7 @@ impl Default for Settings {
             update_url: DEFAULT_UPDATE_URL.into(),
             last_run_dir: String::new(),
             last_open_dir: String::new(),
+            recent_files: Vec::new(),
         }
     }
 }
@@ -92,6 +95,14 @@ impl Settings {
         s
     }
 
+    /// Put `path` at the top of the recent files (at most [`MAX_RECENT`]).
+    pub fn add_recent(&mut self, path: &Path) {
+        let p = path.to_string_lossy().into_owned();
+        self.recent_files.retain(|r| *r != p);
+        self.recent_files.insert(0, p);
+        self.recent_files.truncate(MAX_RECENT);
+    }
+
     pub fn save(&self) -> Result<()> {
         self.save_to(&config_file())
     }
@@ -103,6 +114,8 @@ impl Settings {
         std::fs::write(path, serde_json::to_string_pretty(self)?).context("Einstellungen lassen sich nicht speichern")
     }
 }
+
+pub const MAX_RECENT: usize = 8;
 
 const KEYRING_SERVICE: &str = "de.sortex.app";
 const KEYRING_USER: &str = "paperless-api-token";

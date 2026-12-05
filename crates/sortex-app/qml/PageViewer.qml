@@ -86,11 +86,14 @@ Rectangle {
                     cache: false
                 }
             }
+            // frame in the colour of the page category (as in the table)
             Rectangle {
                 anchors.fill: paper
-                anchors.margins: -1
+                anchors.margins: -5
                 color: "transparent"
-                border.color: sx.tint(sx.text, 0.15)
+                radius: 3
+                border.width: 5
+                border.color: viewer.page ? (viewer.page.category === "undefined" ? sx.tint(sx.text, 0.25) : sx.categoryColor(viewer.page.category)) : "transparent"
                 visible: paper.visible
             }
         }
@@ -117,10 +120,44 @@ Rectangle {
         color: sx.muted
     }
 
+    // legend of the category colours
+    Rectangle {
+        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 12
+        radius: 8
+        color: sx.tint(sx.surface, 0.92)
+        border.color: sx.border
+        width: legend.implicitWidth + 20; height: legend.implicitHeight + 12
+        visible: viewer.page !== null
+        Row {
+            id: legend
+            anchors.centerIn: parent
+            spacing: 12
+            Repeater {
+                model: [["first", "Erste Seite"], ["follow", "Folgeseite"], ["undefined", "Folge?"], ["delete", "Löschen"]]
+                delegate: Row {
+                    required property var modelData
+                    spacing: 5
+                    readonly property bool current: viewer.page !== null && viewer.page.category === modelData[0]
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12; height: 12; radius: 3
+                        color: parent.modelData[0] === "undefined" ? sx.tint(sx.text, 0.25) : sx.categoryColor(parent.modelData[0])
+                    }
+                    Label {
+                        text: parent.modelData[1]
+                        font.pixelSize: 12
+                        font.weight: parent.current ? Font.DemiBold : Font.Normal
+                        color: parent.current ? sx.text : sx.muted
+                    }
+                }
+            }
+        }
+    }
+
     // suggestion banner
     Rectangle {
         visible: viewer.page !== null && viewer.page.suggested >= 0
-        anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter; anchors.topMargin: 12
+        anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter; anchors.topMargin: 52
         radius: 8
         color: sx.warn
         width: sugRow.implicitWidth + 24; height: 38

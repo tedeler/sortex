@@ -13,19 +13,30 @@ Geschrieben in Rust mit Qt 6 (QML), Hauptziel ist KDE Plasma 6 auf Kubuntu 26.04
    - **R**/**Umschalt+R** dreht, **D** übernimmt eine vorgeschlagene Drehung.
    - **Enter** bearbeitet Datum oder Keywords. Datumsvorschläge kommen aus der Texterkennung der ersten Seite, Keywords werden aus Paperless vervollständigt; neue Keywords muss man bestätigen.
    - Erste Seiten ohne Datum oder Keywords sind grün-grau gestreift, **N** springt zur nächsten.
-3. **Extrahieren** (Strg+E), sobald alles vollständig ist. Es entsteht ein Run-Verzeichnis:
+   - **Alt+↑/↓** verschiebt die Seite (oder die Auswahl), mit der Maus zieht man an der Seitennummer. Der Stempel behält die Nummer im Papierstapel.
+   - Der **Filter** über der Tabelle (Strg+Alt+1 … 4) zeigt alle Seiten, nur die Ausgabe, nur gelöschte oder nur erste Seiten.
+   - **Rechtsklick** auf eine Seite öffnet ein Menü mit allen Seitenbefehlen. Eine Ziffer in der Datumsspalte beginnt sofort die Datumseingabe.
+   - Die große Ansicht hat einen Rahmen in der Farbe der Seite, oben links steht die Legende.
+3. **Extrahieren** (Strg+E), sobald alles vollständig ist. Vorher zeigt eine Vorschau alle Dateinamen mit Seitenzahl und Seitennummern. Es entsteht ein Run-Verzeichnis:
 
    ```text
    <Ausgabeverzeichnis>/20261205-1336-a1b2/
-     export/     2025-11-03_Stadtwerke_Strom.pdf …
-     quellen/    Kopien der Stapel-PDFs
-     run.json    Quellen und Zustand jeder Seite (über „Beschreibung laden“ wieder ladbar)
+     export/                 2025-11-03_Stadtwerke_Strom.pdf …
+     quellen/                Kopien der Stapel-PDFs
+     run.json                Quellen, Zustand jeder Seite und Liste der Dokumente
+                             (über „Beschreibung laden“ wieder ladbar)
+     bericht.csv             Datei, Datum, Keywords, Seiten (für Tabellenkalkulation)
+     geloeschte-seiten.pdf   alle gelöschten Seiten, nur wenn es welche gibt
    ```
+
+   Direkt danach prüft Sortex, ob alle Dokumente mit der richtigen Seitenzahl geschrieben wurden. **Datei → Export prüfen …** wiederholt die Prüfung später für ein beliebiges Run-Verzeichnis. Zuletzt geöffnete Beschreibungen stehen unter **Datei → Zuletzt geöffnet**.
 
    Jede Seite bekommt unten den Stempel `Scan 05.12.2025 · Seite 123` (laufende Nummer im Papierstapel).
 4. **Upload** (Strg+2, dann Strg+L und Strg+Enter): lädt den letzten Durchlauf oder ein beliebiges Verzeichnis (mit Unterverzeichnissen) hoch – so auch die Migration eines bestehenden Archivs. Jeder Upload bekommt das Tag `sortex-upload-<Run-ID>` und lässt sich über **Upload → Upload zurücknehmen** komplett aus Paperless löschen.
 
 Alle Tastenkürzel: **F1** im Programm.
+
+Protokoll: `sortex --log-level info --log-file ~/sortex.log` (Stufen `err`, `warn`, `info`, `debug`).
 
 ## Dateinamen
 
@@ -33,7 +44,7 @@ Alle Tastenkürzel: **F1** im Programm.
 
 ## Paperless einrichten
 
-- **Einstellungen** (Strg+,): Adresse und API-Token (Paperless → Profil → API-Token). Der Token liegt im Schlüsselbund (KWallet).
+- **Einstellungen** (Hilfe → Einstellungen, Strg+,): Adresse und API-Token (Paperless → Profil → API-Token). Der Token liegt im Schlüsselbund (KWallet).
 - Empfohlenes Dateinamen-Format in Paperless (`PAPERLESS_FILENAME_FORMAT`): `{{ created_year }}/{{ title }}` – Sortex übergibt den Dateinamen als Titel, so sieht die Ablage auf dem Server aus wie bisher.
 
 ## Installation
