@@ -7,7 +7,7 @@
 
 use crate::dates;
 use crate::filename;
-use crate::model::{DocumentPlan, Project};
+use crate::model::Project;
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
@@ -21,6 +21,69 @@ pub struct ExportedDoc {
     pub page_count: usize,
 }
 
+/// One document as it will be written: the planned file name and the pages.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedDoc {
+    pub file_name: String,
+    pub first_row: usize,
+    pub rows: Vec<usize>,
+    pub date: Option<NaiveDate>,
+    pub keywords: Vec<String>,
+    /// Stamp numbers (position in the paper stack) of the pages.
+    pub numbers: Vec<usize>,
+}
+
+/// Plan the export: file names (with `_v2` … for equal names) and pages of
+/// every document. `taken(name)` tells whether a lower-case file name is
+/// already used in the target directory. Documents without a date get an
+/// empty file name.
+pub fn plan(project: &Project, mut taken: impl FnMut(&str) -> bool) -> Vec<PlannedDoc> {
+    let mut used: HashSet<String> = HashSet::new();
+    project
+        .documents()
+        .into_iter()
+        .map(|d| {
+            let file_name = match d.date {
+                Some(date) => {
+                    let name = filename::build_unique_name(date, &d.keywords, |n| used.contains(n) || taken(n));
+                    used.insert(name.to_lowercase());
+                    name
+                }
+                None => String::new(),
+            };
+            PlannedDoc {
+                file_name,
+                first_row: d.first_row,
+                numbers: d.rows.iter().map(|&r| project.original_number(r)).collect(),
+                rows: d.rows,
+                date: d.date,
+                keywords: d.keywords,
+            }
+        })
+        .collect()
+}
+
+/// Write the document list as CSV (semicolon separated, UTF-8 with BOM so
+/// that spreadsheet programs open it correctly).
+pub fn report_csv(docs: &[PlannedDoc]) -> String {
+    fn cell(s: &str) -> String {
+        if s.contains([';', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+    }
+    let mut out = String::from("\u{feff}Datei;Datum;Keywords;Seiten;Seitennummern\n");
+    for d in docs {
+        let nums: Vec<String> = d.numbers.iter().map(|n| n.to_string()).collect();
+        out.push_str(&format!(
+            "{};{};{};{};{}\n",
+            cell(&d.file_name),
+            d.date.map(dates::display).unwrap_or_default(),
+            cell(&d.keywords.join(", ")),
+            d.rows.len(),
+            cell(&nums.join(", ")),
+        ));
+    }
+    out
+}
+
 /// Export all documents of the project into `export_dir`.
 /// `progress(done, total)` is called after each document.
 pub fn export_documents(
@@ -32,36 +95,64 @@ pub fn export_documents(
         bail!("Die Eingabe ist noch nicht vollständig definiert.");
     }
     std::fs::create_dir_all(export_dir)?;
-    let mut sources: Vec<Document> = Vec::new();
-    for s in &project.sources {
-        let doc = Document::load(&s.path).with_context(|| format!("{} lässt sich nicht lesen", s.path.display()))?;
-        sources.push(doc);
-    }
+    let sources = load_sources(project)?;
     let page_ids: Vec<Vec<ObjectId>> =
         sources.iter().map(|d| d.get_pages().values().copied().collect()).collect();
 
-    let mut taken: HashSet<String> = std::fs::read_dir(export_dir)?
+    let taken: HashSet<String> = std::fs::read_dir(export_dir)?
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_lowercase())
         .collect();
-    let docs = project.documents();
+    let docs = plan(project, |n| taken.contains(n));
     let total = docs.len();
     let mut out = Vec::new();
-    for (i, plan) in docs.iter().enumerate() {
-        let date = plan.date.context("Datum fehlt")?;
-        let name = filename::build_unique_name(date, &plan.keywords, |n| taken.contains(n));
-        taken.insert(name.to_lowercase());
-        let path = export_dir.join(&name);
-        write_document(project, plan, &sources, &page_ids, &path, &name)?;
-        out.push(ExportedDoc { file_name: name, first_row: plan.first_row, page_count: plan.rows.len() });
+    for (i, d) in docs.iter().enumerate() {
+        let path = export_dir.join(&d.file_name);
+        write_document(project, &d.rows, &sources, &page_ids, &path, &d.file_name)?;
+        out.push(ExportedDoc { file_name: d.file_name.clone(), first_row: d.first_row, page_count: d.rows.len() });
         progress(i + 1, total);
     }
     Ok(out)
 }
 
+/// Write all deleted pages (with their stamp) into one PDF, so that nothing
+/// is lost unseen. Returns the number of pages, 0 if there are none (then no
+/// file is written).
+pub fn export_deleted(project: &Project, path: &Path) -> Result<usize> {
+    let rows: Vec<usize> =
+        (0..project.pages.len()).filter(|&r| project.pages[r].category == crate::model::Category::Delete).collect();
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let sources = load_sources(project)?;
+    let page_ids: Vec<Vec<ObjectId>> =
+        sources.iter().map(|d| d.get_pages().values().copied().collect()).collect();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    write_document(project, &rows, &sources, &page_ids, path, &name)?;
+    Ok(rows.len())
+}
+
+/// Number of pages of a PDF file.
+pub fn page_count(path: &Path) -> Result<usize> {
+    let doc = Document::load(path).with_context(|| format!("{} lässt sich nicht lesen", path.display()))?;
+    Ok(doc.get_pages().len())
+}
+
+fn load_sources(project: &Project) -> Result<Vec<Document>> {
+    let mut sources: Vec<Document> = Vec::new();
+    for s in &project.sources {
+        let doc = Document::load(&s.path).with_context(|| format!("{} lässt sich nicht lesen", s.path.display()))?;
+        sources.push(doc);
+    }
+    Ok(sources)
+}
+
 fn write_document(
     project: &Project,
-    plan: &DocumentPlan,
+    rows: &[usize],
     sources: &[Document],
     page_ids: &[Vec<ObjectId>],
     path: &Path,
@@ -77,7 +168,7 @@ fn write_document(
     ]));
     let mut maps: HashMap<usize, HashMap<ObjectId, ObjectId>> = HashMap::new();
     let mut kids = Vec::new();
-    for &row in &plan.rows {
+    for &row in rows {
         let page = &project.pages[row];
         let src = &sources[page.source];
         let src_page_id = *page_ids[page.source]
