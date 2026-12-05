@@ -357,6 +357,27 @@ FocusScope {
             keyNavigationEnabled: false
             activeFocusOnTab: false
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            // Mausrad: Qt scrollt pro Rastung nur wenige Pixel, bei 96 px hohen
+            // Zeilen fühlt sich das zäh an. Eine Rastung springt hier um
+            // wheelRows ganze Zeilen. Touchpads behalten das weiche Scrollen.
+            readonly property int wheelRows: 3
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse
+                acceptedModifiers: Qt.NoModifier
+                onWheel: (event) => {
+                    const notches = event.angleDelta.y / 120
+                    if (notches === 0)
+                        return
+                    const maxY = list.originY + Math.max(0, list.contentHeight - list.height)
+                    const y = list.contentY - notches * list.wheelRows * sx.rowHeight
+                    list.cancelFlick()
+                    list.contentY = Math.max(list.originY, Math.min(maxY, y))
+                    event.accepted = true
+                }
+            }
+
             section.property: "stack"
             section.criteria: ViewSection.FullString
             section.delegate: Rectangle {
