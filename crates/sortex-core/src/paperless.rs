@@ -401,12 +401,12 @@ mod tests {
         let up = c.create_tag("sortex-upload-x").unwrap();
         assert_eq!(c.tags().unwrap().len(), 2);
         let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("20260102_Rechnung.pdf");
+        let f = dir.path().join("2026-01-02_Rechnung.pdf");
         std::fs::write(&f, b"%PDF-1.4 test").unwrap();
         let d = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-        let task = c.upload(&f, "20260102_Rechnung", d, &[t1.id, up.id]).unwrap();
+        let task = c.upload(&f, "2026-01-02_Rechnung", d, &[t1.id, up.id]).unwrap();
         assert!(matches!(c.task_state(&task).unwrap(), TaskState::Success { document_id: Some(100) }));
-        let task2 = c.upload(&f, "20260102_Rechnung", d, &[t1.id, up.id]).unwrap();
+        let task2 = c.upload(&f, "2026-01-02_Rechnung", d, &[t1.id, up.id]).unwrap();
         assert!(matches!(c.task_state(&task2).unwrap(), TaskState::Duplicate { .. }));
         assert_eq!(c.upload_tags().unwrap()[0].name, "sortex-upload-x");
         let docs = c.documents_with_tag(up.id).unwrap();
