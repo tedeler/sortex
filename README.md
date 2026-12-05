@@ -44,7 +44,7 @@ Protokoll: `sortex --log-level info --log-file ~/sortex.log` (Stufen `err`, `war
 
 ## Paperless einrichten
 
-- **Einstellungen** (Strg+,): Adresse und API-Token (Paperless → Profil → API-Token). Der Token liegt im Schlüsselbund (KWallet).
+- **Einstellungen** (Hilfe → Einstellungen, Strg+,): Adresse und API-Token (Paperless → Profil → API-Token). Der Token liegt im Schlüsselbund (KWallet).
 - Empfohlenes Dateinamen-Format in Paperless (`PAPERLESS_FILENAME_FORMAT`): `{{ created_year }}/{{ title }}` – Sortex übergibt den Dateinamen als Titel, so sieht die Ablage auf dem Server aus wie bisher.
 
 ## Installation

@@ -2,7 +2,7 @@
 
 Hier stehen alle Entscheidungen, die bei der Umsetzung ohne Rückfrage getroffen wurden, jeweils mit Begründung. Was sich als falsch herausstellt, kann geändert werden – bitte dann hier nachtragen.
 
-Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E8–E11, G1–G3)
+Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E8–E11, G1–G4)
 
 ## Technik
 
@@ -81,6 +81,7 @@ Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten V
 | G1 | Zuletzt geöffnet: die letzten 8 geladenen, gespeicherten oder extrahierten Beschreibungen in den Einstellungen | Wie im alten Programm; extrahierte Runs sind so schnell wieder offen. |
 | G2 | Protokoll über `--log-level` (err, warn, info, debug) und `--log-file`, eigene kleine Umsetzung ohne neue Abhängigkeit; alle Meldungen der Oberfläche gehen auch ins Protokoll | Wie im alten Programm, Standard `warn`. |
 | G3 | „Repository im Browser öffnen“ nutzt die Update-Adresse aus den Einstellungen | Dort steht das Repository ohnehin. |
+| G4 | Einstellungen stehen im Menü **Hilfe** (Strg+,), kein Zahnrad mehr in der Kopfleiste | Wunsch von Torsten (05.12.2026). Ein Klick auf den Verbindungsstatus unten öffnet sie weiterhin. |
 
 ## Releases
 

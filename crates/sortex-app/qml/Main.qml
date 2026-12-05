@@ -315,8 +315,6 @@ ApplicationWindow {
             MenuItem { action: aCopy }
             MenuItem { action: aPaste }
             MenuItem { action: aClear; text: "Zellen leeren   (Entf)" }
-            MenuSeparator {}
-            MenuItem { action: aSettings }
         }
         Menu {
             title: "&Seite"
@@ -365,6 +363,8 @@ ApplicationWindow {
         Menu {
             title: "&Hilfe"
             width: 400
+            MenuItem { action: aSettings }
+            MenuSeparator {}
             MenuItem { action: aShortcuts }
             MenuItem { action: aRepo }
             MenuItem { action: aAbout }
@@ -437,7 +437,6 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: Backend.canExport ? "Strg+E" : Backend.exportHint
             }
-            ToolButton { action: aSettings; text: "⚙"; font.pixelSize: 18; ToolTip.visible: hovered; ToolTip.text: "Einstellungen (Strg+,)" }
         }
     }
 
