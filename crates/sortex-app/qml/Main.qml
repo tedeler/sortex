@@ -444,6 +444,7 @@ ApplicationWindow {
                 onToast: (kind, text) => win.toast(kind, text)
                 onAskNewKeywords: (rows, text, words) => keywordDlg.ask(rows, text, words)
                 onCopyText: (t) => win.copyToClipboard(t)
+                onZoomRequested: (f) => viewer.zoomBy(f)
             }
             PageViewer {
                 id: viewer

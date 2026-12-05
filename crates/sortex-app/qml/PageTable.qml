@@ -366,6 +366,16 @@ FocusScope {
                     event.accepted = true
                 }
             }
+            // Strg+Mausrad über der Liste zoomt die Vorschau (wie dort).
+            WheelHandler {
+                target: null
+                acceptedModifiers: Qt.ControlModifier
+                onWheel: (event) => {
+                    if (event.angleDelta.y !== 0)
+                        table.zoomRequested(event.angleDelta.y > 0 ? 1.15 : 1 / 1.15)
+                    event.accepted = true
+                }
+            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -477,4 +487,7 @@ FocusScope {
             }
         }
     }
+
+    // Strg+Mausrad über der Seitenliste: Vorschau zoomen
+    signal zoomRequested(real factor)
 }
