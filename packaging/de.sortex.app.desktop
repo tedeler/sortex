@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sortex
+GenericName=Scan-Stapel aufteilen
+Comment=Stapel-Scans aufteilen, taggen und an Paperless-ngx übergeben
+Exec=sortex %F
+Icon=de.sortex.app
+Terminal=false
+Categories=Office;Scanning;Qt;
+MimeType=application/pdf;
+Keywords=Paperless;Scan;PDF;Dokumente;Archiv;
+StartupWMClass=sortex

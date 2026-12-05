@@ -1,0 +1,168 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import de.sortex.app
+
+// Large view of the current page: wheel zooms around the mouse, left mouse
+// button pans, every new page starts as "whole page".
+Rectangle {
+    id: viewer
+    color: sx.viewerBg
+
+    property var page: null           // row object of the current page
+    property string largeUrl: ""
+    property real zoom: 1.0            // 1.0 = whole page
+    readonly property int rot: page ? page.rot : 0
+    readonly property bool turned: rot === 90 || rot === 270
+    readonly property real srcW: img.implicitWidth > 0 ? img.implicitWidth : 595
+    readonly property real srcH: img.implicitHeight > 0 ? img.implicitHeight : 842
+    readonly property real boxW: turned ? srcH : srcW
+    readonly property real boxH: turned ? srcW : srcH
+    readonly property real fitScale: Math.min((flick.width - 32) / boxW, (flick.height - 32) / boxH)
+    readonly property real viewScale: fitScale * zoom
+
+    function fit() { zoom = 1.0; flick.contentX = 0; flick.contentY = 0 }
+    function zoomBy(f, cx, cy) {
+        const old = viewScale
+        const nz = Math.max(0.5, Math.min(12, zoom * f))
+        if (cx === undefined) { cx = flick.width / 2; cy = flick.height / 2 }
+        const px = (flick.contentX + cx), py = (flick.contentY + cy)
+        zoom = nz
+        const r = viewScale / old
+        flick.contentX = Math.max(0, px * r - cx)
+        flick.contentY = Math.max(0, py * r - cy)
+        flick.returnToBounds()
+    }
+    function pan(dx, dy) {
+        flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX + dx))
+        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy))
+    }
+
+    onPageChanged: {
+        if (!page) { largeUrl = ""; return }
+        fit()
+        largeUrl = Backend.requestLarge(page.row)
+    }
+    Connections {
+        target: Backend
+        function onLargeImageReady(row, url) {
+            if (viewer.page && viewer.page.row === row) viewer.largeUrl = url
+        }
+    }
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        clip: true
+        contentWidth: Math.max(width, viewer.boxW * viewer.viewScale + 32)
+        contentHeight: Math.max(height, viewer.boxH * viewer.viewScale + 32)
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: viewer.zoom > 1.0
+        ScrollBar.vertical: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        ScrollBar.horizontal: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+        Item {
+            width: flick.contentWidth
+            height: flick.contentHeight
+            Rectangle {
+                id: paper
+                anchors.centerIn: parent
+                width: viewer.boxW * viewer.viewScale
+                height: viewer.boxH * viewer.viewScale
+                color: "white"
+                visible: viewer.page !== null
+                layer.enabled: false
+                Image {
+                    id: img
+                    anchors.centerIn: parent
+                    width: viewer.srcW * viewer.viewScale
+                    height: viewer.srcH * viewer.viewScale
+                    rotation: viewer.rot
+                    source: viewer.largeUrl !== "" ? viewer.largeUrl : (viewer.page ? viewer.page.thumb : "")
+                    fillMode: Image.Stretch
+                    smooth: true
+                    mipmap: true
+                    asynchronous: true
+                    cache: false
+                }
+            }
+            Rectangle {
+                anchors.fill: paper
+                anchors.margins: -1
+                color: "transparent"
+                border.color: sx.tint(sx.text, 0.15)
+                visible: paper.visible
+            }
+        }
+    }
+    WheelHandler {
+        target: null
+        acceptedModifiers: Qt.NoModifier | Qt.ControlModifier
+        onWheel: (event) => {
+            const f = event.angleDelta.y > 0 ? 1.15 : 1 / 1.15
+            viewer.zoomBy(f, event.x, event.y)
+        }
+    }
+
+    // hint and loading
+    BusyIndicator {
+        anchors.centerIn: parent
+        running: viewer.page !== null && viewer.largeUrl === ""
+        visible: running
+    }
+    Label {
+        anchors.centerIn: parent
+        visible: viewer.page === null
+        text: "Keine Seite ausgewählt"
+        color: sx.muted
+    }
+
+    // suggestion banner
+    Rectangle {
+        visible: viewer.page !== null && viewer.page.suggested >= 0
+        anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter; anchors.topMargin: 12
+        radius: 8
+        color: sx.warn
+        width: sugRow.implicitWidth + 24; height: 38
+        RowLayout {
+            id: sugRow
+            anchors.centerIn: parent
+            spacing: 12
+            Label { text: "Diese Seite steht vermutlich verdreht – Drehung um " + (viewer.page ? viewer.page.suggested : 0) + "°?"; color: "white"; font.weight: Font.DemiBold }
+            Button {
+                text: "Übernehmen (D)"
+                flat: true
+                implicitHeight: 30
+                onClicked: Backend.acceptRotation(JSON.stringify([viewer.page.row]))
+            }
+        }
+    }
+
+    // toolbar
+    Rectangle {
+        anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottomMargin: 14
+        radius: 10
+        color: sx.tint(sx.surface, 0.94)
+        border.color: sx.border
+        width: tools.implicitWidth + 16; height: 44
+        visible: viewer.page !== null
+        RowLayout {
+            id: tools
+            anchors.centerIn: parent
+            spacing: 2
+            ToolButton { text: "⟲"; font.pixelSize: 17; onClicked: Backend.rotate(JSON.stringify([viewer.page.row]), -90); ToolTip.visible: hovered; ToolTip.text: "Links drehen (Umschalt+R)" }
+            ToolButton { text: "⟳"; font.pixelSize: 17; onClicked: Backend.rotate(JSON.stringify([viewer.page.row]), 90); ToolTip.visible: hovered; ToolTip.text: "Rechts drehen (R)" }
+            Rectangle { width: 1; height: 24; color: sx.border }
+            ToolButton { text: "−"; font.pixelSize: 18; onClicked: viewer.zoomBy(1 / 1.25); ToolTip.visible: hovered; ToolTip.text: "Verkleinern (Strg+−)" }
+            Label { text: Math.round(viewer.zoom * 100) + " %"; color: sx.muted; Layout.preferredWidth: 54; horizontalAlignment: Text.AlignHCenter }
+            ToolButton { text: "+"; font.pixelSize: 18; onClicked: viewer.zoomBy(1.25); ToolTip.visible: hovered; ToolTip.text: "Vergrößern (Strg++)" }
+            ToolButton { text: "Ganze Seite"; onClicked: viewer.fit(); ToolTip.visible: hovered; ToolTip.text: "Ganze Seite (Strg+0)" }
+            Rectangle { width: 1; height: 24; color: sx.border }
+            Label {
+                text: viewer.page ? "Seite " + viewer.page.num + "  ·  Stapelseite " + viewer.page.srcPage : ""
+                color: sx.muted
+                rightPadding: 8; leftPadding: 6
+            }
+        }
+    }
+}

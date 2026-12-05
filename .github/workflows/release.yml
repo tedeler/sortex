@@ -1,0 +1,70 @@
+# After a pull request was squash-merged into main: bump the version,
+# build the Debian package and publish a GitHub release.
+#
+# Version bump from the squash commit title (Conventional Commits):
+#   "feat!: …" or "BREAKING CHANGE" → major, "feat: …" → minor, anything else → patch
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # skip the commit this workflow pushes itself
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config clang libclang-dev dpkg-dev \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-svg-dev \
+            libgl-dev libdbus-1-dev libssl-dev python3 gh
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Rust and cargo-deb
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/cargo" install cargo-deb --locked
+      - name: Next version
+        id: version
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo none)
+          msg=$(git log -1 --pretty=%B)
+          python3 tools/next_version.py "$last" "$msg" > version.txt
+          echo "version=$(cat version.txt)" >> "$GITHUB_OUTPUT"
+          echo "Letzte Version: $last, neue Version: $(cat version.txt)"
+      - name: Set version
+        run: python3 tools/set_version.py "${{ steps.version.outputs.version }}"
+      - name: Test
+        run: cargo test -p sortex-core
+      - name: Build Debian package
+        run: |
+          cargo build --release -p sortex
+          cargo deb -p sortex --no-build -o dist/
+      - name: Commit version, tag and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore(release): v$v" || true
+          git tag "v$v"
+          git push origin HEAD:main --follow-tags
+          gh release create "v$v" dist/*.deb --title "Sortex $v" --generate-notes

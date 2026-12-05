@@ -1,0 +1,38 @@
+[package]
+name = "sortex"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+description = "Stapel-Scans aufteilen, taggen und an Paperless-ngx übergeben"
+repository = "https://github.com/OWNER/sortex"
+readme = "../../README.md"
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = "0.4.45"
+cxx = "1.0.205"
+cxx-qt = "0.10.0"
+cxx-qt-lib = { version = "0.10.0", features = ["qt_full"] }
+mupdf = "0.8.0"
+serde_json = "1.0.154"
+sortex-core = { version = "0.1.0", path = "../sortex-core" }
+
+[build-dependencies]
+cxx-qt-build = "0.10.0"
+
+[package.metadata.deb]
+name = "sortex"
+maintainer = "Torsten"
+copyright = "Torsten"
+license-file = ["../../LICENSE", "0"]
+section = "utils"
+priority = "optional"
+depends = "$auto, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-dialogs, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, qml6-module-qtcore, libqt6svg6"
+extended-description = "Sortex teilt große Duplex-Stapel-Scans in Einzeldokumente auf, vergibt Datum und Keywords per Tastatur, exportiert sie im Schema JJJJMMTT_keyword1_keyword2.pdf und lädt sie zu Paperless-ngx hoch."
+assets = [
+    ["target/release/sortex", "usr/bin/", "755"],
+    ["../../packaging/de.sortex.app.desktop", "usr/share/applications/", "644"],
+    ["assets/sortex.svg", "usr/share/icons/hicolor/scalable/apps/de.sortex.app.svg", "644"],
+    ["../../README.md", "usr/share/doc/sortex/README.md", "644"],
+    ["../../docs/ENTSCHEIDUNGEN.md", "usr/share/doc/sortex/ENTSCHEIDUNGEN.md", "644"],
+]
