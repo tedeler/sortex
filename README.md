@@ -51,7 +51,7 @@ sudo apt install build-essential pkg-config clang libclang-dev \
   qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-svg-dev \
   qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
   qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
-  qml6-module-qtcore libgl-dev libdbus-1-dev
+  qml6-module-qtcore libgl-dev libdbus-1-dev libfontconfig1-dev unzip zip
 cargo build --release -p sortex
 cargo test -p sortex-core
 cargo install cargo-deb && cargo deb -p sortex     # Debian-Paket
