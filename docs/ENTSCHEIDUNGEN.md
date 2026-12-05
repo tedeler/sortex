@@ -2,7 +2,7 @@
 
 Hier stehen alle Entscheidungen, die bei der Umsetzung ohne Rückfrage getroffen wurden, jeweils mit Begründung. Was sich als falsch herausstellt, kann geändert werden – bitte dann hier nachtragen.
 
-Stand: 05.12.2026, Version 0.1.0
+Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten Visual PDF Splitter: A14–A19, E7–E10, G1–G3)
 
 ## Technik
 
@@ -39,6 +39,12 @@ Stand: 05.12.2026, Version 0.1.0
 | A11 | Strg+C/Strg+V: in der Datums- oder Keyword-Spalte die Zelle, in der Seiten-Spalte Datum und Keywords zusammen (tabgetrennt); Einfügen wirkt auf alle ausgewählten ersten Seiten | Entspricht dem Kopieren ganzer Zeilen in Excel. |
 | A12 | Rückgängig ohne Grenze, gespeichert werden nur die geänderten Seiten je Schritt | Bei 1000 Seiten bleibt der Speicherbedarf klein. |
 | A13 | Automatische Sicherung alle 4 Sekunden, wenn sich etwas geändert hat; gelöscht nach Speichern oder Extrahieren; beim Beenden mit ungesicherten Änderungen bleibt sie erhalten und wird beim nächsten Start angeboten | Nach einem Absturz fehlt höchstens der letzte Tastendruck. |
+| A14 | Einzelne Seiten verschieben mit **Alt+↑/↓** und per Ziehen an der Seitennummer; Umschalt+↑/↓ bleibt „Auswahl erweitern“ | Im alten Visual PDF Splitter war es Umschalt+↑/↓, das ist in Sortex schon die Auswahl. Ziehen nur an der Nummer, damit Klicks in Datum und Keywords nicht zum Verschieben werden. |
+| A15 | Der Stempel nennt nach dem Verschieben weiter die Nummer im Papierstapel (Stapel-Offset + Seite), nicht die neue Position | Die Nummer soll die Seite im Papierstapel wiederfinden lassen. |
+| A16 | „Stapel nach oben/unten“ sortiert stabil nur nach Stapel; von Hand verschobene Seiten behalten ihre Reihenfolge, wandern aber mit ihrem Stapel | Einfach und vorhersagbar. Seiten über eine Stapelgrenze zu schieben ist trotzdem möglich, man sollte die Stapel vorher ordnen. |
+| A17 | Filter (alle / Ausgabe / gelöscht / erste Seiten) blendet Zeilen nur aus; Befehle wirken nur auf sichtbare ausgewählte Zeilen, Verschieben auf den ganzen markierten Bereich | Versteckte Seiten sollen nicht versehentlich umkategorisiert werden; beim Verschieben darf der Block nicht auseinanderfallen. |
+| A18 | **Entf** in der Seiten-Spalte setzt „Löschen“ (wie X), in Datum und Keywords leert es die Zelle | Altes Verhalten des Visual PDF Splitter, ohne das Leeren von Zellen zu verlieren. |
+| A19 | Eine Ziffer in der Datumsspalte öffnet die Datumseingabe mit dieser Ziffer | Wie im alten Programm, spart Enter vor jedem Datum. |
 
 ## Export
 
@@ -50,6 +56,10 @@ Stand: 05.12.2026, Version 0.1.0
 | E4 | Seitennummer = laufende Nummer über alle Stapel eines Durchlaufs, gelöschte Seiten zählen mit | Lücken zeigen, wo im Papierstapel eine Seite aussortiert wurde. |
 | E5 | Erlaubte Zeichen in Keywords: Buchstaben (mit Umlauten), Ziffern, `-`; alles andere wird `+`, mehrere `+` hintereinander werden eines, `+` am Anfang/Ende entfällt | Lesbare Dateinamen, auch bei „Müller & Söhne“ → `Müller+Söhne`. |
 | E6 | Gleicher Dateiname → `_v2`, `_v3`; ein Keyword, das selbst wie `v2` aussieht, bekommt ein `+` angehängt | Zähler und Keyword sind beim Upload eindeutig unterscheidbar. |
+| E7 | Vor dem Extrahieren eine Vorschau mit Dateinamen, Seitenzahl und Seitennummern; Doppelklick springt zur ersten Seite | Fehler fallen auf, bevor Dateien entstehen (wie die Export-Vorschau im alten Programm). |
+| E8 | Statt `export_manifest.json` stehen die Dokumente mit Seitennummern in `run.json` (Feld `documents`), dazu `bericht.csv` mit Semikolon und UTF-8-BOM | Eine Beschreibung pro Run genügt; die BOM lässt LibreOffice und Excel Umlaute richtig lesen. |
+| E9 | „Export prüfen“ vergleicht Anzahl und Seitenzahl der PDFs in `export/` mit `run.json` und meldet fehlende und fremde PDFs; läuft automatisch nach jedem Extrahieren | Wie im alten Programm. Ältere `run.json` ohne `documents` werden nur auf vorhandene Dateien geprüft. |
+| E10 | Gelöschte Seiten landen mit Stempel in `geloeschte-seiten.pdf` im Run-Verzeichnis, nicht in `export/` | Nichts geht ungesehen verloren, und der Upload nimmt die Datei nicht mit. |
 
 ## Upload
 
@@ -62,6 +72,14 @@ Stand: 05.12.2026, Version 0.1.0
 | U5 | Duplikat = Paperless-Aufgabe mit „duplicate“ in der Meldung | So meldet Paperless-ngx doppelte Dateien. |
 | U6 | Der Vermerk „hochgeladen“ in `run.json` wird nur geschrieben, wenn mindestens ein Dokument neu in Paperless ist | Ein Upload, der nur Duplikate fand, soll keine falsche Warnung erzeugen. |
 | U7 | Hochladen ist nur bei bestehender Verbindung möglich; die Verbindung wird alle 30 s geprüft | Zeigt den Zustand dauerhaft in der Statusleiste. |
+
+## Allgemein
+
+| # | Entscheidung | Begründung |
+| --- | --- | --- |
+| G1 | Zuletzt geöffnet: die letzten 8 geladenen, gespeicherten oder extrahierten Beschreibungen in den Einstellungen | Wie im alten Programm; extrahierte Runs sind so schnell wieder offen. |
+| G2 | Protokoll über `--log-level` (err, warn, info, debug) und `--log-file`, eigene kleine Umsetzung ohne neue Abhängigkeit; alle Meldungen der Oberfläche gehen auch ins Protokoll | Wie im alten Programm, Standard `warn`. |
+| G3 | „Repository im Browser öffnen“ nutzt die Update-Adresse aus den Einstellungen | Dort steht das Repository ohnehin. |
 
 ## Releases
 

@@ -167,9 +167,12 @@ impl Project {
     }
 
     /// Original running number of a page over all stacks (1-based), as it is
-    /// printed in the page stamp.
+    /// printed in the page stamp: the position in the paper stack, which does
+    /// not change when single pages are moved.
     pub fn original_number(&self, row: usize) -> usize {
-        row + 1
+        let page = &self.pages[row];
+        let before: usize = self.sources.iter().take(page.source).map(|s| s.page_count as usize).sum();
+        before + page.page as usize + 1
     }
 
     /// The first page that is not deleted must be a first page.
@@ -418,8 +421,68 @@ impl Project {
                     page.source = source;
                 }
             }
-            p.pages.sort_by_key(|pg| (pg.source, pg.page));
+            // stable: pages moved by hand keep their order inside the stack
+            p.pages.sort_by_key(|pg| pg.source);
         })
+    }
+
+    /// Move the given rows one position up (-1) or down (+1) as a block.
+    /// Returns the new rows of the moved pages (empty if nothing moved).
+    pub fn move_rows(&mut self, rows: &[usize], dir: i32) -> Vec<usize> {
+        let n = self.pages.len();
+        let mut sel: Vec<usize> = rows.iter().copied().filter(|&r| r < n).collect();
+        sel.sort_unstable();
+        sel.dedup();
+        if sel.is_empty() || dir == 0 {
+            return vec![];
+        }
+        let target = if dir < 0 {
+            if sel[0] == 0 {
+                return vec![];
+            }
+            sel[0] - 1
+        } else {
+            let last = *sel.last().unwrap();
+            if last + 1 >= n {
+                return vec![];
+            }
+            // insert before the row after the next unselected one
+            last + 2 - sel.len()
+        };
+        self.move_rows_to(&sel, target)
+    }
+
+    /// Move the given rows as a block so that the first of them ends up at
+    /// position `target` (counted after removing them). Returns the new rows.
+    pub fn move_rows_to(&mut self, rows: &[usize], target: usize) -> Vec<usize> {
+        let n = self.pages.len();
+        let mut sel: Vec<usize> = rows.iter().copied().filter(|&r| r < n).collect();
+        sel.sort_unstable();
+        sel.dedup();
+        if sel.is_empty() {
+            return vec![];
+        }
+        let target = target.min(n - sel.len());
+        let new_rows: Vec<usize> = (target..target + sel.len()).collect();
+        if new_rows == sel {
+            return vec![];
+        }
+        self.record(|p| {
+            let mut moved = Vec::with_capacity(sel.len());
+            for &r in sel.iter().rev() {
+                moved.push(p.pages.remove(r));
+            }
+            moved.reverse();
+            for (i, page) in moved.into_iter().enumerate() {
+                p.pages.insert(target + i, page);
+            }
+        });
+        new_rows
+    }
+
+    /// True when pages are no longer in the order of the paper stacks.
+    pub fn is_reordered(&self) -> bool {
+        self.pages.windows(2).any(|w| (w[0].source, w[0].page) > (w[1].source, w[1].page))
     }
 
     /// Apply detection results without creating an undo step.
@@ -567,5 +630,42 @@ mod tests {
         assert_eq!(p.pages[2].rotation, 180);
         assert!(!p.can_undo() || p.undo());
         assert_eq!(p.pages[2].rotation, 0);
+    }
+
+    #[test]
+    fn move_rows_keeps_stamp_numbers() {
+        let mut p = project(&[3, 2]);
+        assert_eq!(p.move_rows(&[3], -1), vec![2]);
+        let order: Vec<(usize, u32)> = p.pages.iter().map(|pg| (pg.source, pg.page)).collect();
+        assert_eq!(order, vec![(0, 0), (0, 1), (1, 0), (0, 2), (1, 1)]);
+        assert_eq!(p.original_number(2), 4);
+        assert_eq!(p.original_number(3), 3);
+        assert!(p.is_reordered());
+        assert!(p.undo());
+        assert!(!p.is_reordered());
+    }
+
+    #[test]
+    fn move_rows_block_and_bounds() {
+        let mut p = project(&[5]);
+        assert!(p.move_rows(&[0], -1).is_empty());
+        assert!(p.move_rows(&[4], 1).is_empty());
+        assert_eq!(p.move_rows(&[1, 2], 1), vec![2, 3]);
+        let order: Vec<u32> = p.pages.iter().map(|pg| pg.page).collect();
+        assert_eq!(order, vec![0, 3, 1, 2, 4]);
+        assert_eq!(p.move_rows_to(&[4], 0), vec![0]);
+        let order: Vec<u32> = p.pages.iter().map(|pg| pg.page).collect();
+        assert_eq!(order, vec![4, 0, 3, 1, 2]);
+        // the first page that is not deleted is a first page again
+        assert_eq!(p.pages[0].category, Category::First);
+    }
+
+    #[test]
+    fn move_source_keeps_manual_order() {
+        let mut p = project(&[2, 2]);
+        p.move_rows(&[1], -1);
+        p.move_source(0, 1);
+        let order: Vec<(usize, u32)> = p.pages.iter().map(|pg| (pg.source, pg.page)).collect();
+        assert_eq!(order, vec![(0, 0), (0, 1), (1, 1), (1, 0)]);
     }
 }

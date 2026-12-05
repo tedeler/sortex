@@ -13,6 +13,8 @@ fn main() {
         "qml/KeywordDialog.qml",
         "qml/RevertDialog.qml",
         "qml/ShortcutsDialog.qml",
+        "qml/ExportPreviewDialog.qml",
+        "qml/VerifyDialog.qml",
         "qml/SxTheme.qml",
     ];
     let files: Vec<QmlFile> = qml.iter().map(|f| QmlFile::from(*f)).collect();

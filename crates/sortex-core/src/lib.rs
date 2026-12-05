@@ -8,6 +8,7 @@
 //! * [`runfile`]   – run directory and `run.json`
 //! * [`paperless`] – REST client for Paperless-ngx
 //! * [`settings`]  – persisted settings and the token in the system keyring
+//! * [`log`]       – logging set from the command line
 //! * [`update`]    – update check against GitHub/Gitea releases
 //! * [`uploadsrc`] – reading a folder of named PDFs for the upload
 
@@ -15,6 +16,7 @@ pub mod analysis;
 pub mod dates;
 pub mod export;
 pub mod filename;
+pub mod log;
 pub mod model;
 pub mod paperless;
 pub mod runfile;

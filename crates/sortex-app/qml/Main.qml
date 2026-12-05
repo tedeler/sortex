@@ -29,6 +29,7 @@ ApplicationWindow {
     property bool closingConfirmed: false
     readonly property bool dialogOpen: settingsDlg.visible || aboutDlg.visible || scanDlg.visible || keywordDlg.visible
                                        || revertDlg.visible || shortcutsDlg.visible || confirmDlg.visible || restoreDlg.visible
+                                       || previewDlg.visible || verifyDlg.visible
     readonly property bool splitKeys: mode === 0 && !table.editing && !dialogOpen && Backend.pageCount > 0
 
     function toast(kind, text) { toasts.add(kind, text) }
@@ -42,9 +43,8 @@ ApplicationWindow {
         function onScanDatesNeeded(json) { scanDlg.ask(JSON.parse(json)) }
         function onExtractFinished(runDir, count) {
             win.toast("info", count + " Dokumente extrahiert nach " + runDir)
-            confirmDlg.ask("Extrahiert",
-                           count + " Dokumente liegen in\n" + runDir + "\n\nJetzt zum Upload wechseln?",
-                           "Zum Upload", function () { win.mode = 1; upload.scan(Backend.lastRunDir) })
+            // check what was written right away
+            verifyDlg.show(Backend.verifyRun(Backend.pathToUrl(runDir)), true)
         }
     }
     Connections {
@@ -55,7 +55,8 @@ ApplicationWindow {
     Component.onCompleted: {
         Backend.start()
         // files given on the command line (e.g. "Öffnen mit" in Dolphin)
-        const args = Qt.application.arguments.slice(1).filter(a => !a.startsWith("-"))
+        const raw = Qt.application.arguments.slice(1)
+        const args = raw.filter((a, i) => !a.startsWith("-") && !(i > 0 && (raw[i - 1] === "--log-level" || raw[i - 1] === "--log-file")))
         const pdfs = args.filter(a => a.toLowerCase().endsWith(".pdf")).map(a => Backend.pathToUrl(a))
         const json = args.filter(a => a.toLowerCase().endsWith(".json"))
         if (pdfs.length > 0) {
@@ -123,6 +124,11 @@ ApplicationWindow {
         }
     }
     FolderDialog {
+        id: verifyFolderDlg
+        title: "Run-Verzeichnis prüfen (mit run.json)"
+        onAccepted: verifyDlg.show(Backend.verifyRun(selectedFolder.toString()), false)
+    }
+    FolderDialog {
         id: uploadFolderDlg
         title: "Verzeichnis für den Upload"
         onAccepted: upload.scan(selectedFolder.toString())
@@ -149,7 +155,23 @@ ApplicationWindow {
             else if (Backend.exportHint.indexOf("Scan-Datum") >= 0) scanDlg.ask(JSON.parse(Backend.sourcesJson()).filter(s => s.scanDate === "").map(s => ({source: s.source, name: s.name, suggestion: ""})))
             return
         }
-        Backend.extract()
+        previewDlg.show()
+    }
+    function openRecent(path) {
+        win.guardDirty(() => {
+            const err = Backend.loadProject(Backend.pathToUrl(path))
+            if (err !== "") win.toast("error", err)
+            else { win.mode = 0; table.forceActiveFocus() }
+        })
+    }
+    function openRepository() {
+        const url = JSON.parse(Backend.settingsJson()).update_url
+        if (!url || url.indexOf("OWNER") >= 0) {
+            win.toast("info", "Bitte zuerst in den Einstellungen die Update-Adresse (Repository) eintragen.")
+            settingsDlg.open()
+            return
+        }
+        Qt.openUrlExternally(url)
     }
     function startUpload() {
         if (Backend.uploadWarning !== "")
@@ -165,6 +187,20 @@ ApplicationWindow {
     Action { id: aSaveAs; text: "Speichern unter …   (Strg+Umschalt+S)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
     Action { id: aClose; text: "Schließen   (Strg+W)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
     Action { id: aExtract; text: "Extrahieren   (Strg+E)"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.extract() }
+    Action { id: aVerify; text: "Export prüfen …"; enabled: !win.dialogOpen; onTriggered: verifyFolderDlg.open() }
+    Action { id: aClearRecent; text: "Liste leeren"; enabled: recentList.length > 0; onTriggered: Backend.clearRecentFiles() }
+    Action { id: aMoveUp; text: "Nach oben verschieben   (Alt+↑)"; enabled: win.splitKeys; onTriggered: table.moveSelection(-1) }
+    Action { id: aMoveDown; text: "Nach unten verschieben   (Alt+↓)"; enabled: win.splitKeys; onTriggered: table.moveSelection(1) }
+    Action { id: aFilterAll; text: "Alle Seiten   (Strg+Alt+1)"; checkable: true; checked: table.filter === "all"; enabled: win.mode === 0; onTriggered: table.setFilter("all") }
+    Action { id: aFilterOut; text: "Nur Ausgabe   (Strg+Alt+2)"; checkable: true; checked: table.filter === "output"; enabled: win.mode === 0; onTriggered: table.setFilter("output") }
+    Action { id: aFilterDel; text: "Nur gelöschte   (Strg+Alt+3)"; checkable: true; checked: table.filter === "deleted"; enabled: win.mode === 0; onTriggered: table.setFilter("deleted") }
+    Action { id: aFilterFirst; text: "Nur erste Seiten   (Strg+Alt+4)"; checkable: true; checked: table.filter === "first"; enabled: win.mode === 0; onTriggered: table.setFilter("first") }
+    Action { id: aRepo; text: "Repository im Browser öffnen"; onTriggered: win.openRepository() }
+    Shortcut { sequence: "Ctrl+Alt+1"; enabled: aFilterAll.enabled && !win.dialogOpen; onActivated: table.setFilter("all") }
+    Shortcut { sequence: "Ctrl+Alt+2"; enabled: aFilterOut.enabled && !win.dialogOpen; onActivated: table.setFilter("output") }
+    Shortcut { sequence: "Ctrl+Alt+3"; enabled: aFilterDel.enabled && !win.dialogOpen; onActivated: table.setFilter("deleted") }
+    Shortcut { sequence: "Ctrl+Alt+4"; enabled: aFilterFirst.enabled && !win.dialogOpen; onActivated: table.setFilter("first") }
+    readonly property var recentList: JSON.parse(Backend.recentFiles === "" ? "[]" : Backend.recentFiles)
     Action { id: aQuit; text: "Beenden   (Strg+Q)"; onTriggered: win.close() }
     Action { id: aUndo; text: "Rückgängig   (Strg+Z)"; enabled: Backend.canUndo && !table.editing && !win.dialogOpen; onTriggered: Backend.undo() }
     Action { id: aRedo; text: "Wiederholen   (Strg+Y)"; enabled: Backend.canRedo && !table.editing && !win.dialogOpen; onTriggered: Backend.redo() }
@@ -238,19 +274,41 @@ ApplicationWindow {
     menuBar: MenuBar {
         Menu {
             title: "&Datei"
+            width: 400
             MenuItem { action: aLoad }
             MenuItem { action: aOpen }
+            Menu {
+                id: recentMenu
+                title: "Zuletzt geöffnet"
+                width: 600
+                enabled: win.recentList.length > 0
+                Instantiator {
+                    model: win.recentList
+                    delegate: MenuItem {
+                        required property string modelData
+                        required property int index
+                        text: (index < 9 ? "&" + (index + 1) + "  " : "") + modelData
+                        onTriggered: win.openRecent(modelData)
+                    }
+                    onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+                }
+                MenuSeparator {}
+                MenuItem { action: aClearRecent }
+            }
             MenuSeparator {}
             MenuItem { action: aSave }
             MenuItem { action: aSaveAs }
             MenuItem { action: aClose }
             MenuSeparator {}
             MenuItem { action: aExtract }
+            MenuItem { action: aVerify }
             MenuSeparator {}
             MenuItem { action: aQuit }
         }
         Menu {
             title: "&Bearbeiten"
+            width: 400
             MenuItem { action: aUndo }
             MenuItem { action: aRedo }
             MenuSeparator {}
@@ -262,6 +320,7 @@ ApplicationWindow {
         }
         Menu {
             title: "&Seite"
+            width: 400
             MenuItem { action: aFirst }
             MenuItem { action: aFollow }
             MenuItem { action: aDelete }
@@ -272,14 +331,22 @@ ApplicationWindow {
             MenuItem { action: aAcceptAll }
             MenuSeparator {}
             MenuItem { action: aNext }
+            MenuItem { action: aMoveUp }
+            MenuItem { action: aMoveDown }
             MenuItem { action: aStackUp }
             MenuItem { action: aStackDown }
             MenuItem { action: aScanDate }
         }
         Menu {
             title: "&Ansicht"
+            width: 400
             MenuItem { action: aModeSplit }
             MenuItem { action: aModeUpload }
+            MenuSeparator {}
+            MenuItem { action: aFilterAll }
+            MenuItem { action: aFilterOut }
+            MenuItem { action: aFilterDel }
+            MenuItem { action: aFilterFirst }
             MenuSeparator {}
             MenuItem { action: aZoomIn }
             MenuItem { action: aZoomOut }
@@ -287,6 +354,7 @@ ApplicationWindow {
         }
         Menu {
             title: "&Upload"
+            width: 400
             MenuItem { action: aUploadFolder }
             MenuItem { action: aUploadLast }
             MenuItem { action: aUpload }
@@ -296,7 +364,9 @@ ApplicationWindow {
         }
         Menu {
             title: "&Hilfe"
+            width: 400
             MenuItem { action: aShortcuts }
+            MenuItem { action: aRepo }
             MenuItem { action: aAbout }
         }
     }
@@ -479,6 +549,17 @@ ApplicationWindow {
     ShortcutsDialog { id: shortcutsDlg; onClosed: table.forceActiveFocus() }
     ScanDateDialog { id: scanDlg; onClosed: table.forceActiveFocus() }
     RevertDialog { id: revertDlg }
+    ExportPreviewDialog {
+        id: previewDlg
+        onConfirmed: Backend.extract()
+        onShowRow: (row) => { win.mode = 0; table.filter = "all"; table.currentColumn = 1; table.setCurrent(row, false) }
+        onClosed: table.forceActiveFocus()
+    }
+    VerifyDialog {
+        id: verifyDlg
+        onToUpload: { win.mode = 1; upload.scan(Backend.lastRunDir) }
+        onClosed: if (win.mode === 0) table.forceActiveFocus()
+    }
     KeywordDialog {
         id: keywordDlg
         onConfirmed: (rows, text) => table.finishKeywords(rows, text)
