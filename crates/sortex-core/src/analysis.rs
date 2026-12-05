@@ -7,7 +7,7 @@
 use crate::dates;
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
-use mupdf::{Colorspace, Document, ImageFormat, Matrix, MetadataName, TextPageFlags};
+use mupdf::{Colorspace, Document, Matrix, MetadataName, TextPageFlags};
 use std::path::{Path, PathBuf};
 
 /// Basic facts about a stack PDF.
@@ -174,10 +174,33 @@ pub fn render_png(doc: &Document, page_index: u32, long_side: f32, out: &Path) -
         std::fs::create_dir_all(dir)?;
     }
     let tmp = out.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
-    pix.write_to(&mut f, ImageFormat::PNG)?;
-    drop(f);
+    let f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    write_png_fast(f, pix.width(), pix.height(), pix.n() as usize, pix.stride() as usize, pix.samples())?;
     std::fs::rename(&tmp, out)?;
+    Ok(())
+}
+
+/// Writes RGB samples as PNG with fast compression: about 20x faster than
+/// MuPDF's own PNG writer (default zlib level) for a few percent more bytes
+/// per page – the encoder used to take as long as the rendering itself.
+fn write_png_fast(w: impl std::io::Write, width: u32, height: u32, n: usize, stride: usize, samples: &[u8]) -> Result<()> {
+    anyhow::ensure!(n == 3, "unerwartetes Pixelformat ({n} Kanäle)");
+    let mut enc = png::Encoder::new(w, width, height);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    let mut writer = enc.write_header()?;
+    let row = width as usize * 3;
+    if stride == row {
+        writer.write_image_data(&samples[..row * height as usize])?;
+    } else {
+        let mut data = Vec::with_capacity(row * height as usize);
+        for y in 0..height as usize {
+            data.extend_from_slice(&samples[y * stride..y * stride + row]);
+        }
+        writer.write_image_data(&data)?;
+    }
+    writer.finish()?;
     Ok(())
 }
 
@@ -229,6 +252,27 @@ pub const LARGE_SIZE: f32 = 2200.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_png_roundtrip_with_padded_rows() {
+        let (w, h, stride) = (5u32, 3u32, 17usize); // 15 bytes of pixels + 2 padding per row
+        let mut samples = vec![0xEEu8; stride * h as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize * 3 {
+                samples[y * stride + x] = (y * 31 + x) as u8;
+            }
+        }
+        let mut buf = Vec::new();
+        write_png_fast(&mut buf, w, h, 3, stride, &samples).unwrap();
+        let dec = png::Decoder::new(std::io::Cursor::new(buf));
+        let mut reader = dec.read_info().unwrap();
+        let mut out = vec![0u8; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut out).unwrap();
+        assert_eq!((info.width, info.height, info.color_type), (w, h, png::ColorType::Rgb));
+        for y in 0..h as usize {
+            assert_eq!(&out[y * 15..y * 15 + 15], &samples[y * stride..y * stride + 15]);
+        }
+    }
 
     #[test]
     fn ink_ratio_detects_content_on_coloured_paper() {

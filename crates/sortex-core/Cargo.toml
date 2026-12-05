@@ -11,6 +11,7 @@ directories = "6.0.0"
 keyring = "4.2.0"
 lopdf = "0.48.0"
 mupdf = "0.8.0"
+png = "0.18.1"
 rand = "0.10.4"
 regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -127,6 +127,8 @@ pub mod qobject {
         #[qinvokable]
         fn request_large(self: Pin<&mut Backend>, row: i32) -> QString;
         #[qinvokable]
+        fn large_neighbors(self: Pin<&mut Backend>, row: i32) -> QString;
+        #[qinvokable]
         fn set_scan_date(self: Pin<&mut Backend>, source: i32, text: QString) -> QString;
         #[qinvokable]
         fn move_source(self: Pin<&mut Backend>, source: i32, dir: i32);
@@ -193,6 +195,7 @@ use sortex_core::settings::{self, Settings};
 use sortex_core::{dates, export, filename, log, update, uploadsrc};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 type Key = (PathBuf, u32);
@@ -232,7 +235,7 @@ struct State {
     texts: HashMap<Key, String>,
     thumbs: HashMap<Key, PathBuf>,
     large: HashMap<Key, PathBuf>,
-    large_pending: HashSet<Key>,
+    renderer: Option<Arc<LargeRenderer>>,
     row_json: Vec<String>,
     save_path: Option<PathBuf>,
     generation: u64,
@@ -379,6 +382,105 @@ fn compact_numbers(nums: &[usize]) -> String {
 
 fn new_upload_id() -> String {
     runfile::new_run_id()
+}
+
+/// Path of the rendered large image of `key`, if it exists (memory or disk).
+fn cached_large(st: &mut State, key: &Key) -> Option<PathBuf> {
+    if let Some(p) = st.large.get(key) {
+        return Some(p.clone());
+    }
+    let path = analysis::large_path(&analysis::cache_dir_for(&settings::cache_dir(), &key.0), key.1);
+    if path.exists() {
+        st.large.insert(key.clone(), path.clone());
+        return Some(path);
+    }
+    None
+}
+
+/// Background rendering of large page images. A few worker threads take jobs
+/// from one queue; every page change replaces the queue with the current page
+/// first and its neighbours after it, so stale prefetches of pages the user
+/// already left are dropped instead of delaying the page they look at now.
+struct LargeRenderer {
+    state: Mutex<RenderQueue>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct RenderQueue {
+    jobs: std::collections::VecDeque<(Key, PathBuf)>,
+    running: HashSet<Key>,
+}
+
+impl LargeRenderer {
+    fn start(qt: cxx_qt::CxxQtThread<qobject::Backend>) -> Arc<Self> {
+        let r = Arc::new(LargeRenderer { state: Mutex::new(RenderQueue::default()), wake: Condvar::new() });
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 3);
+        for _ in 0..workers {
+            let r = r.clone();
+            let qt = qt.clone();
+            std::thread::spawn(move || r.work(qt));
+        }
+        r
+    }
+
+    fn replace_queue(&self, jobs: Vec<(Key, PathBuf)>) {
+        let mut q = self.state.lock().unwrap();
+        q.jobs.clear();
+        for job in jobs {
+            if !q.running.contains(&job.0) {
+                q.jobs.push_back(job);
+            }
+        }
+        drop(q);
+        self.wake.notify_all();
+    }
+
+    fn work(&self, qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+        // MuPDF documents are not `Send`: every worker keeps its own.
+        let mut docs: HashMap<PathBuf, mupdf::Document> = HashMap::new();
+        loop {
+            let (key, out) = {
+                let mut q = self.state.lock().unwrap();
+                loop {
+                    if let Some(job) = q.jobs.pop_front() {
+                        q.running.insert(job.0.clone());
+                        break job;
+                    }
+                    q = self.wake.wait(q).unwrap();
+                }
+            };
+            let ok = out.exists() || {
+                if !docs.contains_key(&key.0) {
+                    if docs.len() > 8 {
+                        docs.clear();
+                    }
+                    if let Ok(d) = analysis::open(&key.0) {
+                        docs.insert(key.0.clone(), d);
+                    }
+                }
+                docs.get(&key.0).is_some_and(|d| analysis::render_png(d, key.1, analysis::LARGE_SIZE, &out).is_ok())
+            };
+            self.state.lock().unwrap().running.remove(&key);
+            if !ok {
+                continue;
+            }
+            let sent = qt.queue(move |mut b| {
+                let st = b.as_mut().st();
+                st.large.insert(key.clone(), out.clone());
+                let rows: Vec<i32> = (0..st.project.pages.len())
+                    .filter(|&r| key_of(&st.project, r).as_ref() == Some(&key))
+                    .map(|r| r as i32)
+                    .collect();
+                for r in rows {
+                    b.as_mut().large_image_ready(r, qs(path_to_url(&out)));
+                }
+            });
+            if sent.is_err() {
+                return; // the backend is gone
+            }
+        }
+    }
 }
 
 impl qobject::Backend {
@@ -986,44 +1088,80 @@ impl qobject::Backend {
         self.rust().st.project.first_incomplete_row(0).map(|r| r as i32).unwrap_or(-1)
     }
 
+    /// URL of the large image of `row`, or "" when it is still being
+    /// rendered (`largeImageReady` follows). Also queues the pages the user
+    /// most likely looks at next, so that stepping through the table finds
+    /// their images ready.
     pub fn request_large(mut self: Pin<&mut Self>, row: i32) -> QString {
-        let (key, cached) = {
+        let row = row.max(0) as usize;
+        let mut wanted = vec![row];
+        {
+            let p = &self.as_mut().st().project;
+            let mut push = |r: usize| {
+                if !wanted.contains(&r) {
+                    wanted.push(r)
+                }
+            };
+            // ↓/↑ skip deleted pages, Strg+↓/↑ do not; ↓ is the common case.
+            let f1 = p.step(row, 1, true);
+            let b1 = p.step(row, -1, true);
+            let f2 = p.step(f1, 1, true);
+            push(f1);
+            push(b1);
+            push(f2);
+            push(p.step(row, 1, false));
+            push(p.step(row, -1, false));
+            push(p.step(f2, 1, true));
+        }
+        let mut jobs = Vec::new();
+        let mut url = QString::default();
+        for (i, r) in wanted.into_iter().enumerate() {
             let st = self.as_mut().st();
-            let Some(key) = key_of(&st.project, row.max(0) as usize) else { return QString::default() };
-            if let Some(p) = st.large.get(&key) {
-                return qs(path_to_url(p));
-            }
-            let cache = analysis::cache_dir_for(&settings::cache_dir(), &key.0);
-            let path = analysis::large_path(&cache, key.1);
-            if path.exists() {
-                st.large.insert(key.clone(), path.clone());
-                return qs(path_to_url(&path));
-            }
-            if !st.large_pending.insert(key.clone()) {
-                return QString::default();
-            }
-            (key, path)
-        };
-        let qt = self.qt_thread();
-        std::thread::spawn(move || {
-            let ok = analysis::open(&key.0).and_then(|d| analysis::render_png(&d, key.1, analysis::LARGE_SIZE, &cached));
-            let _ = qt.queue(move |mut b| {
-                let st = b.as_mut().st();
-                st.large_pending.remove(&key);
-                if ok.is_err() {
-                    return;
+            let Some(key) = key_of(&st.project, r) else { continue };
+            if let Some(path) = cached_large(st, &key) {
+                if i == 0 {
+                    url = qs(path_to_url(&path));
                 }
-                st.large.insert(key.clone(), cached.clone());
-                let rows: Vec<i32> = (0..st.project.pages.len())
-                    .filter(|&r| key_of(&st.project, r).as_ref() == Some(&key))
-                    .map(|r| r as i32)
-                    .collect();
-                for r in rows {
-                    b.as_mut().large_image_ready(r, qs(path_to_url(&cached)));
-                }
-            });
-        });
-        QString::default()
+                continue;
+            }
+            let out = analysis::large_path(&analysis::cache_dir_for(&settings::cache_dir(), &key.0), key.1);
+            jobs.push((key, out));
+        }
+        let renderer = self.as_mut().renderer();
+        renderer.replace_queue(jobs);
+        url
+    }
+
+    /// Large images that are already rendered for the pages around `row`
+    /// (JSON list of URLs), so that QML can decode them before they are shown.
+    pub fn large_neighbors(mut self: Pin<&mut Self>, row: i32) -> QString {
+        let row = row.max(0) as usize;
+        let st = self.as_mut().st();
+        let p = &st.project;
+        let mut rows = Vec::new();
+        let f1 = p.step(row, 1, true);
+        for r in [f1, p.step(row, -1, true), p.step(f1, 1, true), p.step(row, 1, false), p.step(row, -1, false)] {
+            if r != row && !rows.contains(&r) {
+                rows.push(r);
+            }
+        }
+        let mut urls = Vec::new();
+        for r in rows {
+            let Some(key) = key_of(&st.project, r) else { continue };
+            if let Some(path) = cached_large(st, &key) {
+                urls.push(Value::String(path_to_url(&path)));
+            }
+        }
+        qs(Value::Array(urls).to_string())
+    }
+
+    fn renderer(mut self: Pin<&mut Self>) -> Arc<LargeRenderer> {
+        if let Some(r) = &self.as_mut().st().renderer {
+            return r.clone();
+        }
+        let r = LargeRenderer::start(self.qt_thread());
+        self.as_mut().st().renderer = Some(r.clone());
+        r
     }
 
     pub fn set_scan_date(self: Pin<&mut Self>, source: i32, text: QString) -> QString {

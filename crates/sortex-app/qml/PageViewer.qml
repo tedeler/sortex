@@ -5,6 +5,12 @@ import de.sortex.app
 
 // Large view of the current page: wheel zooms around the mouse, left mouse
 // button pans, every new page starts as "whole page".
+//
+// Page switches must feel instant (≤ 100 ms): the thumbnail is shown at once
+// and replaced by the sharp image as soon as it is decoded. The large images
+// of the neighbouring pages are rendered ahead by the backend and decoded
+// ahead in a small pool of Image items, so ↓/↑ swaps to an image that is
+// already in memory.
 Rectangle {
     id: viewer
     color: sx.viewerBg
@@ -14,8 +20,40 @@ Rectangle {
     property real zoom: 1.0            // 1.0 = whole page
     readonly property int rot: page ? page.rot : 0
     readonly property bool turned: rot === 90 || rot === 270
-    readonly property real srcW: img.implicitWidth > 0 ? img.implicitWidth : 595
-    readonly property real srcH: img.implicitHeight > 0 ? img.implicitHeight : 842
+    // page proportions: from the thumbnail (loaded synchronously), else the large image
+    readonly property Item sizeRef: thumbImg.implicitWidth > 0 ? thumbImg : shownLarge
+    readonly property real srcW: sizeRef && sizeRef.implicitWidth > 0 ? sizeRef.implicitWidth : 595
+    readonly property real srcH: sizeRef && sizeRef.implicitHeight > 0 ? sizeRef.implicitHeight : 842
+
+    // decoded large images: slot i shows slotUrls[i]; slotUse for LRU
+    readonly property int poolSize: 7
+    property var slotUrls: ["", "", "", "", "", "", ""]
+    property var slotUse: [0, 0, 0, 0, 0, 0, 0]
+    property int useClock: 0
+    property Item shownLarge: null     // pool item showing largeUrl, once decoded
+
+    function hold(url) {
+        if (url === "") return
+        let i = slotUrls.indexOf(url)
+        if (i < 0) {
+            // reuse the least recently used slot, never the one of the current page
+            i = -1
+            for (let k = 0; k < poolSize; k++) {
+                if (slotUrls[k] === largeUrl && largeUrl !== url) continue
+                if (i < 0 || slotUse[k] < slotUse[i]) i = k
+            }
+            const u = slotUrls.slice(); u[i] = url; slotUrls = u
+        }
+        const use = slotUse.slice(); use[i] = ++useClock; slotUse = use
+    }
+    function updateShown() {
+        for (let k = 0; k < pool.count; k++) {
+            const it = pool.itemAt(k)
+            if (it && it.url !== "" && it.url === largeUrl && it.status === Image.Ready) { shownLarge = it; return }
+        }
+        shownLarge = null
+    }
+    onLargeUrlChanged: updateShown()
     readonly property real boxW: turned ? srcH : srcW
     readonly property real boxH: turned ? srcW : srcH
     readonly property real fitScale: Math.min((flick.width - 32) / boxW, (flick.height - 32) / boxH)
@@ -41,12 +79,18 @@ Rectangle {
     onPageChanged: {
         if (!page) { largeUrl = ""; return }
         fit()
-        largeUrl = Backend.requestLarge(page.row)
+        const url = Backend.requestLarge(page.row)
+        const near = JSON.parse(Backend.largeNeighbors(page.row))
+        for (let i = near.length - 1; i >= 0; i--) hold(near[i])
+        hold(url)
+        largeUrl = url
     }
     Connections {
         target: Backend
         function onLargeImageReady(row, url) {
-            if (viewer.page && viewer.page.row === row) viewer.largeUrl = url
+            if (!viewer.page) return
+            if (viewer.page.row === row) { viewer.hold(url); viewer.largeUrl = url }
+            else if (Math.abs(viewer.page.row - row) <= 4) viewer.hold(url)
         }
     }
 
@@ -72,18 +116,40 @@ Rectangle {
                 color: "white"
                 visible: viewer.page !== null
                 layer.enabled: false
+                // thumbnail: tiny, decoded synchronously, visible until the sharp image is ready
                 Image {
-                    id: img
+                    id: thumbImg
                     anchors.centerIn: parent
                     width: viewer.srcW * viewer.viewScale
                     height: viewer.srcH * viewer.viewScale
                     rotation: viewer.rot
-                    source: viewer.largeUrl !== "" ? viewer.largeUrl : (viewer.page ? viewer.page.thumb : "")
+                    source: viewer.page ? viewer.page.thumb : ""
+                    visible: viewer.shownLarge === null
                     fillMode: Image.Stretch
                     smooth: true
-                    mipmap: true
-                    asynchronous: true
-                    cache: false
+                    asynchronous: false
+                }
+                Repeater {
+                    id: pool
+                    model: viewer.poolSize
+                    Image {
+                        id: poolImg
+                        required property int index
+                        readonly property string url: viewer.slotUrls[index]
+                        anchors.centerIn: parent
+                        width: viewer.srcW * viewer.viewScale
+                        height: viewer.srcH * viewer.viewScale
+                        rotation: viewer.rot
+                        source: url
+                        visible: viewer.shownLarge === poolImg
+                        fillMode: Image.Stretch
+                        smooth: true
+                        mipmap: true
+                        asynchronous: true
+                        cache: false
+                        onStatusChanged: viewer.updateShown()
+                        onUrlChanged: viewer.updateShown()
+                    }
                 }
             }
             // frame in the colour of the page category (as in the table)
@@ -110,7 +176,7 @@ Rectangle {
     // hint and loading
     BusyIndicator {
         anchors.centerIn: parent
-        running: viewer.page !== null && viewer.largeUrl === ""
+        running: viewer.page !== null && viewer.shownLarge === null && thumbImg.status !== Image.Ready
         visible: running
     }
     Label {
