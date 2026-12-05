@@ -30,7 +30,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git build-essential pkg-config clang libclang-dev dpkg-dev \
             qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-svg-dev \
-            libgl-dev libdbus-1-dev libssl-dev python3 gh
+            libgl-dev libdbus-1-dev libssl-dev libfontconfig1-dev python3 gh
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
