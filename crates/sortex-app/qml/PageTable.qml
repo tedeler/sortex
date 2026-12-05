@@ -347,17 +347,6 @@ FocusScope {
 
         ListView {
             id: list
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            model: pageModel
-            visible: pageModel.count > 0
-            boundsBehavior: Flickable.StopAtBounds
-            cacheBuffer: 600
-            keyNavigationEnabled: false
-            activeFocusOnTab: false
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
             // Mausrad: Qt scrollt pro Rastung nur wenige Pixel, bei 96 px hohen
             // Zeilen fühlt sich das zäh an. Eine Rastung springt hier um
             // wheelRows ganze Zeilen. Touchpads behalten das weiche Scrollen.
@@ -377,6 +366,18 @@ FocusScope {
                     event.accepted = true
                 }
             }
+
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: pageModel
+            visible: pageModel.count > 0
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 600
+            keyNavigationEnabled: false
+            activeFocusOnTab: false
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             section.property: "stack"
             section.criteria: ViewSection.FullString
