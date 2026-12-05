@@ -10,10 +10,12 @@ Dialog {
     modal: true
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, sx.dark ? 0.55 : 0.32) }
     anchors.centerIn: Overlay.overlay
-    width: Math.min(640, Overlay.overlay ? Overlay.overlay.width - 40 : 640)
+    width: Math.min(680, Overlay.overlay ? Overlay.overlay.width - 40 : 680)
+    padding: 20
+    topPadding: 12
     footer: DialogButtonBox {
-        Button { text: "Speichern"; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
-        Button { text: "Abbrechen"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        Button { text: "Speichern"; icon.name: "document-save"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        Button { text: "Abbrechen"; icon.name: "dialog-cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
     }
     property var s: ({})
     property string testResult: ""
@@ -59,6 +61,16 @@ Dialog {
         onAccepted: outDir.text = Backend.urlToPath(selectedFolder.toString())
     }
 
+    // Laid out like a KDE settings page: right-aligned labels, bold section titles.
+    component Section: Label {
+        Layout.columnSpan: 2
+        Layout.topMargin: 10
+        font.bold: true
+    }
+    component FieldLabel: Label {
+        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+    }
+
     contentItem: ScrollView {
         clip: true
         implicitHeight: Math.min(form.implicitHeight, 560)
@@ -67,15 +79,16 @@ Dialog {
             id: form
             width: parent.width
             columns: 2
-            columnSpacing: 14
-            rowSpacing: 10
+            columnSpacing: 12
+            rowSpacing: 8
 
-            Label { text: "Paperless-ngx"; font.weight: Font.DemiBold; color: sx.accent; Layout.columnSpan: 2 }
-            Label { text: "Adresse" }
+            Section { text: "Paperless-ngx"; Layout.topMargin: 0 }
+            FieldLabel { text: "Adresse:" }
             TextField { id: url; Layout.fillWidth: true; placeholderText: "http://paperless.local:8000"; selectByMouse: true }
-            Label { text: "API-Token" }
+            FieldLabel { text: "API-Token:"; Layout.alignment: Qt.AlignRight | Qt.AlignTop; Layout.topMargin: 6 }
             ColumnLayout {
                 Layout.fillWidth: true
+                spacing: 4
                 TextField {
                     id: token
                     Layout.fillWidth: true
@@ -84,7 +97,8 @@ Dialog {
                     placeholderText: dlg.s.hasToken ? "gespeichert – leer lassen, um ihn zu behalten" : "Token aus Paperless (Profil → API-Token)"
                 }
                 Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11; color: sx.muted
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    font.pointSize: Qt.application.font.pointSize * 0.9; opacity: 0.75
                     text: dlg.s.keyringAvailable ? "Der Token liegt im Schlüsselbund des Systems (KWallet), nie in einer Datei."
                                                  : "Schlüsselbund nicht erreichbar: der Token gilt nur bis zum Beenden."
                 }
@@ -92,33 +106,34 @@ Dialog {
             }
             Item { width: 1; height: 1 }
             RowLayout {
-                Button { text: "Verbindung testen"; onClicked: { dlg.testResult = "Prüfe …"; Backend.testConnection(url.text, token.text) } }
-                Label { text: dlg.testResult; color: dlg.testResult === "Prüfe …" ? sx.muted : (dlg.testOk ? sx.ok : sx.error); Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                spacing: 10
+                Button { text: "Verbindung testen"; icon.name: "network-connect"; onClicked: { dlg.testResult = "Prüfe …"; Backend.testConnection(url.text, token.text) } }
+                Label { text: dlg.testResult; color: dlg.testResult === "Prüfe …" ? palette.windowText : (dlg.testOk ? sx.ok : sx.error); Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
 
-            Label { text: "Aufteilen"; font.weight: Font.DemiBold; color: sx.accent; Layout.columnSpan: 2; topPadding: 8 }
-            Label { text: "Ausgabeverzeichnis" }
+            Section { text: "Aufteilen" }
+            FieldLabel { text: "Ausgabeverzeichnis:" }
             RowLayout {
                 Layout.fillWidth: true
                 TextField { id: outDir; Layout.fillWidth: true; selectByMouse: true }
-                Button { text: "…"; onClicked: folderDlg.open() }
+                Button { icon.name: "document-open-folder"; text: "Auswählen …"; onClicked: folderDlg.open() }
             }
-            Label { text: "Leerseiten-Erkennung" }
+            FieldLabel { text: "Leerseiten-Erkennung:" }
             RowLayout {
                 Layout.fillWidth: true
-                Label { text: "streng"; color: sx.muted; font.pixelSize: 12 }
+                Label { text: "streng" }
                 Slider { id: blank; from: 1; to: 10; stepSize: 1; snapMode: Slider.SnapAlways; Layout.fillWidth: true }
-                Label { text: "großzügig"; color: sx.muted; font.pixelSize: 12 }
-                Label { text: Math.round(blank.value); Layout.preferredWidth: 20; color: sx.text }
+                Label { text: "großzügig" }
+                Label { text: Math.round(blank.value); Layout.preferredWidth: 20; horizontalAlignment: Text.AlignRight }
             }
 
-            Label { text: "Darstellung"; font.weight: Font.DemiBold; color: sx.accent; Layout.columnSpan: 2; topPadding: 8 }
-            Label { text: "Farbschema" }
-            ComboBox { id: themeBox; model: ["Wie KDE Plasma", "Hell", "Dunkel"]; Layout.preferredWidth: 220 }
+            Section { text: "Darstellung" }
+            FieldLabel { text: "Farbschema:" }
+            ComboBox { id: themeBox; model: ["Wie das System", "Hell", "Dunkel"]; Layout.preferredWidth: 220 }
 
-            Label { text: "Updates"; font.weight: Font.DemiBold; color: sx.accent; Layout.columnSpan: 2; topPadding: 8 }
-            Label { text: "Repository" }
-            TextField { id: updateUrl; Layout.fillWidth: true; placeholderText: "https://github.com/besitzer/sortex"; selectByMouse: true }
+            Section { text: "Updates" }
+            FieldLabel { text: "Repository:" }
+            TextField { id: updateUrl; Layout.fillWidth: true; placeholderText: "https://github.com/tedeler/sortex"; selectByMouse: true }
         }
     }
 }
