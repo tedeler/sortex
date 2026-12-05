@@ -554,6 +554,36 @@ FocusScope {
 
         ListView {
             id: list
+            // Mausrad: Qt scrollt pro Rastung nur wenige Pixel, bei 96 px hohen
+            // Zeilen fühlt sich das zäh an. Eine Rastung springt hier um
+            // wheelRows ganze Zeilen. Touchpads behalten das weiche Scrollen.
+            readonly property int wheelRows: 3
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse
+                acceptedModifiers: Qt.NoModifier
+                onWheel: (event) => {
+                    const notches = event.angleDelta.y / 120
+                    if (notches === 0)
+                        return
+                    const maxY = list.originY + Math.max(0, list.contentHeight - list.height)
+                    const y = list.contentY - notches * list.wheelRows * sx.rowHeight
+                    list.cancelFlick()
+                    list.contentY = Math.max(list.originY, Math.min(maxY, y))
+                    event.accepted = true
+                }
+            }
+            // Strg+Mausrad über der Liste zoomt die Vorschau (wie dort).
+            WheelHandler {
+                target: null
+                acceptedModifiers: Qt.ControlModifier
+                onWheel: (event) => {
+                    if (event.angleDelta.y !== 0)
+                        table.zoomRequested(event.angleDelta.y > 0 ? 1.15 : 1 / 1.15)
+                    event.accepted = true
+                }
+            }
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -682,4 +712,7 @@ FocusScope {
             }
         }
     }
+
+    // Strg+Mausrad über der Seitenliste: Vorschau zoomen
+    signal zoomRequested(real factor)
 }
