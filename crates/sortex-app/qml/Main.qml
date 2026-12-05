@@ -102,6 +102,13 @@ ApplicationWindow {
         }
     }
     FileDialog {
+        id: addStackDlg
+        title: "Stapel unten anfügen"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: ["PDF-Dateien (*.pdf *.PDF)"]
+        onAccepted: win.addStacks(selectedFiles.map(u => u.toString()))
+    }
+    FileDialog {
         id: openDlg
         title: "Beschreibung (JSON) laden"
         fileMode: FileDialog.OpenFile
@@ -140,6 +147,12 @@ ApplicationWindow {
         else action()
     }
     function loadStacks() { guardDirty(() => stackDlg.open()) }
+    // further stacks are appended below the loaded ones
+    function addStacks(urls) {
+        const err = Backend.addStacks(urls.join("\n"))
+        if (err !== "") win.toast("error", err)
+        else { win.mode = 0; table.forceActiveFocus() }
+    }
     function openProject() { guardDirty(() => openDlg.open()) }
     function save() {
         if (Backend.pageCount === 0) return
@@ -182,6 +195,7 @@ ApplicationWindow {
 
     // ------------------------------------------------------------ actions
     Action { id: aLoad; text: "Stapel laden …   (Strg+O)"; enabled: !win.dialogOpen; onTriggered: win.loadStacks() }
+    Action { id: aAddStacks; text: "Stapel unten anfügen …   (Strg+Alt+O)"; enabled: !win.dialogOpen && Backend.pageCount > 0; onTriggered: addStackDlg.open() }
     Action { id: aOpen; text: "Beschreibung laden …   (Strg+Umschalt+O)"; enabled: !win.dialogOpen; onTriggered: win.openProject() }
     Action { id: aSave; text: "Speichern   (Strg+S)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
     Action { id: aSaveAs; text: "Speichern unter …   (Strg+Umschalt+S)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
@@ -218,9 +232,13 @@ ApplicationWindow {
              onTriggered: { const n = Backend.acceptAllRotations(); win.toast("info", n + " Drehvorschläge übernommen") } }
     Action { id: aNext; text: "Nächste unvollständige Seite   (N)"; enabled: win.splitKeys; onTriggered: table.nextIncomplete() }
     Action { id: aStackUp; text: "Stapel nach oben   (Strg+Alt+Up)"; enabled: win.splitKeys
-             onTriggered: Backend.moveSource(table.rowData(table.currentRow).source, -1) }
+             onTriggered: table.moveStack(table.rowData(table.currentRow).source, -1) }
     Action { id: aStackDown; text: "Stapel nach unten   (Strg+Alt+Down)"; enabled: win.splitKeys
-             onTriggered: Backend.moveSource(table.rowData(table.currentRow).source, 1) }
+             onTriggered: table.moveStack(table.rowData(table.currentRow).source, 1) }
+    Action { id: aStackCollapse; text: "Stapel einklappen   (Strg+Alt+←)"; enabled: win.splitKeys; onTriggered: table.collapseCurrent(true) }
+    Action { id: aStackExpand; text: "Stapel ausklappen   (Strg+Alt+→)"; enabled: win.splitKeys; onTriggered: table.collapseCurrent(false) }
+    Action { id: aStackCollapseAll; text: "Alle Stapel einklappen"; enabled: win.mode === 0 && Backend.pageCount > 0 && !win.dialogOpen; onTriggered: table.collapseAll(true) }
+    Action { id: aStackExpandAll; text: "Alle Stapel ausklappen"; enabled: win.mode === 0 && Backend.pageCount > 0 && !win.dialogOpen; onTriggered: table.collapseAll(false) }
     Action { id: aScanDate; text: "Scan-Datum ändern …"; enabled: Backend.pageCount > 0 && !win.dialogOpen
              onTriggered: scanDlg.ask(JSON.parse(Backend.sourcesJson()).map(s => ({source: s.source, name: s.name, suggestion: s.scanDate}))) }
     Action { id: aModeSplit; text: "Aufteilen und Taggen   (Strg+1)"; onTriggered: { win.mode = 0; table.forceActiveFocus() } }
@@ -259,6 +277,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+D"; enabled: aAcceptAll.enabled; onActivated: aAcceptAll.trigger() }
     Shortcut { sequence: "Ctrl+Alt+Up"; enabled: aStackUp.enabled; onActivated: aStackUp.trigger() }
     Shortcut { sequence: "Ctrl+Alt+Down"; enabled: aStackDown.enabled; onActivated: aStackDown.trigger() }
+    Shortcut { sequence: "Ctrl+Alt+Left"; enabled: aStackCollapse.enabled; onActivated: aStackCollapse.trigger() }
+    Shortcut { sequence: "Ctrl+Alt+Right"; enabled: aStackExpand.enabled; onActivated: aStackExpand.trigger() }
+    Shortcut { sequence: "Ctrl+Alt+O"; enabled: aAddStacks.enabled; onActivated: aAddStacks.trigger() }
     Shortcut { sequence: "Ctrl+1"; enabled: aModeSplit.enabled; onActivated: aModeSplit.trigger() }
     Shortcut { sequence: "Ctrl+2"; enabled: aModeUpload.enabled; onActivated: aModeUpload.trigger() }
     Shortcut { sequence: "Ctrl++"; enabled: aZoomIn.enabled; onActivated: aZoomIn.trigger() }
@@ -276,6 +297,7 @@ ApplicationWindow {
             title: "&Datei"
             width: 400
             MenuItem { action: aLoad }
+            MenuItem { action: aAddStacks }
             MenuItem { action: aOpen }
             Menu {
                 id: recentMenu
@@ -333,6 +355,12 @@ ApplicationWindow {
             MenuItem { action: aMoveDown }
             MenuItem { action: aStackUp }
             MenuItem { action: aStackDown }
+            MenuSeparator {}
+            MenuItem { action: aStackCollapse }
+            MenuItem { action: aStackExpand }
+            MenuItem { action: aStackCollapseAll }
+            MenuItem { action: aStackExpandAll }
+            MenuSeparator {}
             MenuItem { action: aScanDate }
         }
         Menu {
@@ -535,6 +563,7 @@ ApplicationWindow {
         onDropped: (drop) => {
             const pdfs = drop.urls.map(u => u.toString()).filter(u => u.toLowerCase().endsWith(".pdf"))
             if (pdfs.length === 0) return
+            if (Backend.pageCount > 0) { win.addStacks(pdfs); return }
             win.guardDirty(() => {
                 const err = Backend.loadStacks(pdfs.join("\n"))
                 if (err !== "") win.toast("error", err); else { win.mode = 0; table.forceActiveFocus() }

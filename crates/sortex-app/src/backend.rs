@@ -79,6 +79,8 @@ pub mod qobject {
         #[qinvokable]
         fn load_stacks(self: Pin<&mut Backend>, urls: QString) -> QString;
         #[qinvokable]
+        fn add_stacks(self: Pin<&mut Backend>, urls: QString) -> QString;
+        #[qinvokable]
         fn load_project(self: Pin<&mut Backend>, url: QString) -> QString;
         #[qinvokable]
         fn save_project(self: Pin<&mut Backend>, url: QString) -> QString;
@@ -128,6 +130,8 @@ pub mod qobject {
         fn set_scan_date(self: Pin<&mut Backend>, source: i32, text: QString) -> QString;
         #[qinvokable]
         fn move_source(self: Pin<&mut Backend>, source: i32, dir: i32);
+        #[qinvokable]
+        fn move_source_to(self: Pin<&mut Backend>, source: i32, target: i32);
         #[qinvokable]
         fn move_rows(self: Pin<&mut Backend>, rows: QString, dir: i32) -> QString;
         #[qinvokable]
@@ -408,7 +412,9 @@ impl qobject::Backend {
             "row": row,
             "num": p.original_number(row),
             "source": page.source,
-            "stack": format!("{:02}|{}", page.source, stack_label),
+            "srcPath": src.path.to_string_lossy(),
+            // section key: index, path and page count of the stack, then its label (separated by U+001F)
+            "stack": format!("{:02}\u{1f}{}\u{1f}{}\u{1f}{}", page.source, src.path.to_string_lossy(), src.page_count, stack_label),
             "srcPage": page.page + 1,
             "category": page.category.as_str(),
             "rot": page.rotation,
@@ -644,18 +650,19 @@ impl qobject::Backend {
         }
     }
 
-    pub fn load_stacks(mut self: Pin<&mut Self>, urls: QString) -> QString {
+    /// Read the given PDF URLs as sources, sorted by file name.
+    fn read_sources(mut self: Pin<&mut Self>, urls: &QString) -> Result<Vec<Source>, String> {
         let paths: Vec<PathBuf> =
             urls.to_string().lines().filter(|l| !l.trim().is_empty()).map(url_to_path).collect();
         if paths.is_empty() {
-            return qs("Keine Dateien gewählt");
+            return Err("Keine Dateien gewählt".into());
         }
         let mut sources = Vec::new();
         for p in &paths {
             match analysis::source_info(p) {
                 Ok(info) if info.page_count > 0 => sources.push(Source { path: p.clone(), page_count: info.page_count, scan_date: info.scan_date }),
-                Ok(_) => return qs(format!("{} enthält keine Seiten", p.display())),
-                Err(e) => return qs(format!("{e:#}")),
+                Ok(_) => return Err(format!("{} enthält keine Seiten", p.display())),
+                Err(e) => return Err(format!("{e:#}")),
             }
         }
         // default order: by file name (= usually scan time)
@@ -665,6 +672,51 @@ impl qobject::Backend {
             st.settings.last_open_dir = dir.to_string_lossy().into_owned();
             let _ = st.settings.save();
         }
+        Ok(sources)
+    }
+
+    /// Append stacks to the loaded ones (new stacks go to the end).
+    pub fn add_stacks(mut self: Pin<&mut Self>, urls: QString) -> QString {
+        if self.rust().st.project.is_empty() {
+            return self.load_stacks(urls);
+        }
+        let sources = match self.as_mut().read_sources(&urls) {
+            Ok(s) => s,
+            Err(e) => return qs(e),
+        };
+        let wanted = sources.len();
+        let (added, jobs, generation) = {
+            let st = self.as_mut().st();
+            let added = st.project.add_sources(sources);
+            let jobs: Vec<(PathBuf, u32)> =
+                added.iter().map(|&i| (st.project.sources[i].path.clone(), st.project.sources[i].page_count)).collect();
+            (added, jobs, st.generation)
+        };
+        if added.is_empty() {
+            return qs(if wanted == 1 { "Dieser Stapel ist schon geladen" } else { "Diese Stapel sind schon geladen" });
+        }
+        let pages: u32 = jobs.iter().map(|j| j.1).sum();
+        log::info(format!("{} Stapel angefügt, {} Seiten", added.len(), pages));
+        self.as_mut().refresh(true);
+        let missing = self.missing_scan_dates();
+        if missing != "[]" {
+            self.as_mut().scan_dates_needed(qs(missing));
+        }
+        self.as_mut().start_analysis(jobs, generation, settings::cache_dir(), true);
+        let skipped = wanted - added.len();
+        let mut msg = format!("{} Stapel mit {} Seiten unten angefügt", added.len(), pages);
+        if skipped > 0 {
+            msg.push_str(&format!(" ({skipped} schon geladen)"));
+        }
+        self.as_mut().toast("info", &msg);
+        QString::default()
+    }
+
+    pub fn load_stacks(mut self: Pin<&mut Self>, urls: QString) -> QString {
+        let sources = match self.as_mut().read_sources(&urls) {
+            Ok(s) => s,
+            Err(e) => return qs(e),
+        };
         let project = Project::new(sources);
         log::info(format!("{} Stapel geladen, {} Seiten", project.sources.len(), project.pages.len()));
         self.as_mut().install_project(project, true, None);
@@ -984,6 +1036,13 @@ impl qobject::Backend {
 
     pub fn move_source(self: Pin<&mut Self>, source: i32, dir: i32) {
         self.edit(|p| p.move_source(source.max(0) as usize, dir.signum()));
+    }
+
+    pub fn move_source_to(self: Pin<&mut Self>, source: i32, target: i32) {
+        if source < 0 {
+            return;
+        }
+        self.edit(|p| p.move_source_to(source as usize, target.max(0) as usize));
     }
 
     pub fn move_rows(self: Pin<&mut Self>, rows: QString, dir: i32) -> QString {

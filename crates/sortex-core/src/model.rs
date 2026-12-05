@@ -426,6 +426,64 @@ impl Project {
         })
     }
 
+    /// Move a source (and all its pages) so that it ends up at position
+    /// `target` in the stack order. Pages keep their order inside a stack.
+    pub fn move_source_to(&mut self, source: usize, target: usize) -> bool {
+        let n = self.sources.len();
+        if source >= n || n == 0 {
+            return false;
+        }
+        let target = target.min(n - 1);
+        if target == source {
+            return false;
+        }
+        self.record(|p| {
+            // order[new] = old
+            let mut order: Vec<usize> = (0..n).collect();
+            let s = order.remove(source);
+            order.insert(target, s);
+            let mut new_of = vec![0; n];
+            for (new, &old) in order.iter().enumerate() {
+                new_of[old] = new;
+            }
+            let old_sources = std::mem::take(&mut p.sources);
+            let mut slots: Vec<Option<Source>> = old_sources.into_iter().map(Some).collect();
+            p.sources = order.iter().map(|&old| slots[old].take().unwrap()).collect();
+            for page in &mut p.pages {
+                page.source = new_of[page.source];
+            }
+            p.pages.sort_by_key(|pg| pg.source);
+        })
+    }
+
+    /// Append further stacks at the end. Sources whose path is already
+    /// loaded are skipped. Returns the indices of the added sources.
+    pub fn add_sources(&mut self, sources: Vec<Source>) -> Vec<usize> {
+        let new: Vec<Source> = sources
+            .into_iter()
+            .filter(|s| !self.sources.iter().any(|o| o.path == s.path))
+            .fold(Vec::new(), |mut acc, s| {
+                if !acc.iter().any(|o: &Source| o.path == s.path) {
+                    acc.push(s);
+                }
+                acc
+            });
+        if new.is_empty() {
+            return vec![];
+        }
+        let start = self.sources.len();
+        self.record(|p| {
+            for (i, s) in new.into_iter().enumerate() {
+                for page in 0..s.page_count {
+                    p.pages.push(Page::new(start + i, page));
+                }
+                p.sources.push(s);
+            }
+            p.normalize();
+        });
+        (start..self.sources.len()).collect()
+    }
+
     /// Move the given rows one position up (-1) or down (+1) as a block.
     /// Returns the new rows of the moved pages (empty if nothing moved).
     pub fn move_rows(&mut self, rows: &[usize], dir: i32) -> Vec<usize> {
@@ -667,5 +725,41 @@ mod tests {
         p.move_source(0, 1);
         let order: Vec<(usize, u32)> = p.pages.iter().map(|pg| (pg.source, pg.page)).collect();
         assert_eq!(order, vec![(0, 0), (0, 1), (1, 1), (1, 0)]);
+    }
+
+    #[test]
+    fn move_source_to_any_position() {
+        let mut p = project(&[1, 2, 1]);
+        p.rotate(&[1], 90);
+        assert!(p.move_source_to(0, 2));
+        let names: Vec<String> = p.sources.iter().map(|s| s.file_name()).collect();
+        assert_eq!(names, vec!["1.pdf", "2.pdf", "0.pdf"]);
+        let order: Vec<(usize, u32)> = p.pages.iter().map(|pg| (pg.source, pg.page)).collect();
+        assert_eq!(order, vec![(0, 0), (0, 1), (1, 0), (2, 0)]);
+        assert_eq!(p.pages[0].rotation, 90);
+        assert!(!p.move_source_to(1, 1));
+        assert!(p.move_source_to(2, 0));
+        let names: Vec<String> = p.sources.iter().map(|s| s.file_name()).collect();
+        assert_eq!(names, vec!["0.pdf", "1.pdf", "2.pdf"]);
+        assert!(p.undo());
+        assert_eq!(p.sources[0].file_name(), "1.pdf");
+    }
+
+    #[test]
+    fn add_sources_appends_and_skips_known() {
+        let mut p = project(&[2]);
+        p.set_category(&[1], Category::Delete);
+        let extra = |name: &str, n: u32| Source { path: name.into(), page_count: n, scan_date: None };
+        let added = p.add_sources(vec![extra("/s/0.pdf", 2), extra("/t/a.pdf", 3), extra("/t/a.pdf", 3)]);
+        assert_eq!(added, vec![1]);
+        assert_eq!(p.sources.len(), 2);
+        assert_eq!(p.pages.len(), 5);
+        assert_eq!(p.pages[1].category, Category::Delete);
+        assert_eq!((p.pages[4].source, p.pages[4].page), (1, 2));
+        assert_eq!(p.original_number(4), 5);
+        assert!(p.add_sources(vec![extra("/t/a.pdf", 3)]).is_empty());
+        assert!(p.undo());
+        assert_eq!(p.pages.len(), 2);
+        assert_eq!(p.sources.len(), 1);
     }
 }

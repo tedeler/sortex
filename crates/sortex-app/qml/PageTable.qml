@@ -16,6 +16,13 @@ FocusScope {
     property string pendingText: ""       // typed into a cell before the editor opened
     property int dragFrom: -1             // row where a drag started
     property int dropIndex: -1            // insert position while dragging
+    property var collapsed: ({})          // stack path -> true when its pages are folded away
+    property int stackDragFrom: -1        // source index of the stack being dragged
+    property int stackDropTarget: -1      // new position of the dragged stack
+    property var collapsedBeforeDrag: null
+    property real stackDragY: 0
+    property string stackDragName: ""
+    readonly property int sectionHeight: 34
     readonly property int colNum: 84
     readonly property int colThumb: 84
     readonly property int colDate: 122
@@ -47,7 +54,10 @@ FocusScope {
         if (filter === "first") return cat === "first"
         return true
     }
-    function passes(i) { const d = rowData(i); return d !== null && categoryPasses(d.category) }
+    function rowShown(cat, path) { return categoryPasses(cat) && !collapsed[path] }
+    function passes(i) { const d = rowData(i); return d !== null && rowShown(d.category, d.srcPath) }
+    // the current row is folded away inside a collapsed stack
+    readonly property bool currentHidden: currentRow >= 0 && currentRow < pageModel.count && collapsed[pageModel.get(currentRow).srcPath] === true
     // nearest visible row from `row` in direction dir (0 = both)
     function nearestVisible(row, dir) {
         if (pageModel.count === 0) return -1
@@ -61,7 +71,7 @@ FocusScope {
     }
     function visibleCount() {
         let n = 0
-        for (let i = 0; i < pageModel.count; i++) if (passes(i)) n++
+        for (let i = 0; i < pageModel.count; i++) if (categoryPasses(pageModel.get(i).category)) n++
         return n
     }
     function setFilter(f) {
@@ -77,6 +87,10 @@ FocusScope {
         pageModel.clear()
         for (let i = 0; i < rows.length; i++)
             pageModel.append(rows[i])
+        // forget folded stacks that are no longer loaded
+        const keep = {}
+        for (let i = 0; i < rows.length; i++) if (collapsed[rows[i].srcPath]) keep[rows[i].srcPath] = true
+        collapsed = keep
         if (pageModel.count === 0) {
             currentRow = -1; anchorRow = -1
         } else if (currentRow < 0 || currentRow >= pageModel.count) {
@@ -153,7 +167,7 @@ FocusScope {
 
     // --- moving pages
     function moveSelection(dir) {
-        if (currentRow < 0) return
+        if (currentRow < 0 || currentHidden) return
         const rows = rangeRows()
         if (rows.length === 0) return
         const curIsLast = currentRow >= (anchorRow < 0 ? currentRow : anchorRow)
@@ -201,6 +215,108 @@ FocusScope {
         if (!item) return -1
         // the indicator lives in the list's content item: content coordinates
         return below ? item.y + item.height : item.y
+    }
+
+    // --- stacks: fold and reorder
+    function sectionParts(section) {
+        const p = section.split("\u001f")
+        return { src: parseInt(p[0]), path: p[1], pages: parseInt(p[2]), label: p.slice(3).join("\u001f") }
+    }
+    function setCollapsed(path, on) {
+        const c = Object.assign({}, collapsed)
+        if (on) c[path] = true; else delete c[path]
+        collapsed = c
+        afterCollapse(path, on)
+    }
+    // a folded current row stays current: its stack header shows the focus,
+    // ↑/↓ continue with the next visible row, Strg+Alt+→ unfolds it again
+    function afterCollapse(path, on) {
+        if (currentRow >= 0 && rowData(currentRow).srcPath === path)
+            list.positionViewAtIndex(currentRow, ListView.Contain)
+    }
+    // run a stack move and keep the cursor on the same pages
+    function keepCurrent(action) {
+        const key = (r) => { const d = rowData(r); return d ? d.srcPath + "\u001f" + d.srcPage : "" }
+        const cur = key(currentRow), anc = key(anchorRow)
+        action()
+        for (let i = 0; i < pageModel.count; i++) {
+            const k = key(i)
+            if (k === cur) currentRow = i
+            if (k === anc) anchorRow = i
+        }
+        if (currentRow >= 0) list.positionViewAtIndex(currentRow, ListView.Contain)
+    }
+    function moveStack(src, dir) { keepCurrent(() => Backend.moveSource(src, dir)) }
+    function moveStackTo(src, target) { keepCurrent(() => Backend.moveSourceTo(src, target)) }
+    function toggleCollapsed(path) { setCollapsed(path, !collapsed[path]) }
+    // fold or unfold the stack of the current row
+    function collapseCurrent(on) {
+        if (currentRow < 0) return
+        setCollapsed(rowData(currentRow).srcPath, on)
+    }
+    function collapseAll(on) {
+        const c = {}
+        if (on) for (let i = 0; i < pageModel.count; i++) c[pageModel.get(i).srcPath] = true
+        collapsed = c
+        if (on) return
+        if (currentRow >= 0) list.positionViewAtIndex(currentRow, ListView.Contain)
+    }
+    function allCollapsed() {
+        for (let i = 0; i < pageModel.count; i++) if (!collapsed[pageModel.get(i).srcPath]) return false
+        return pageModel.count > 0
+    }
+    function sourceCount() {
+        let n = 0
+        for (let i = 0; i < pageModel.count; i++) n = Math.max(n, pageModel.get(i).source + 1)
+        return n
+    }
+    // dragging a stack header: all stacks fold while dragging, so every
+    // header is in view; the previous folding comes back after the drop
+    function beginStackDrag(src, name, yInList) {
+        if (editing) commitOrCancel()
+        collapsedBeforeDrag = collapsed
+        stackDragFrom = src
+        stackDragName = name
+        stackDropTarget = -1
+        collapseAll(true)
+        stackDragMove(yInList)
+    }
+    function stackDragMove(yInList) {
+        if (stackDragFrom < 0) return
+        stackDragY = yInList
+        if (yInList < 40) list.contentY = Math.max(list.originY, list.contentY - 24)
+        else if (yInList > list.height - 40) list.contentY = Math.min(Math.max(list.originY, list.originY + list.contentHeight - list.height), list.contentY + 24)
+        const y = list.contentY + yInList
+        let i = list.indexAt(10, y)
+        if (i < 0) i = y < list.originY + sectionHeight ? 0 : pageModel.count - 1
+        if (i < 0) return
+        stackDropTarget = rowData(i).source
+    }
+    function endStackDrag(drop) {
+        const from = stackDragFrom, to = stackDropTarget
+        stackDragFrom = -1; stackDropTarget = -1
+        if (collapsedBeforeDrag !== null) { collapsed = collapsedBeforeDrag; collapsedBeforeDrag = null }
+        if (drop && from >= 0 && to >= 0 && to !== from) moveStackTo(from, to)
+        else if (currentRow >= 0) list.positionViewAtIndex(currentRow, ListView.Contain)
+        table.forceActiveFocus()
+    }
+    // y of the insert line for the dragged stack (content coordinates)
+    function stackIndicatorY() {
+        if (stackDragFrom < 0 || stackDropTarget < 0 || stackDropTarget === stackDragFrom) return -1
+        const down = stackDropTarget > stackDragFrom
+        // first (moving up) or last (moving down) row of the target stack
+        let r = -1
+        for (let i = 0; i < pageModel.count; i++) {
+            if (pageModel.get(i).source !== stackDropTarget) continue
+            if (!down) { r = i; break }
+            r = i
+        }
+        if (r < 0) return -1
+        const item = list.itemAtIndex(r)
+        if (!item) return -1
+        if (down) return item.y + item.height
+        // the header sits above the first row of its stack
+        return item.y - sectionHeight
     }
 
     // --- context menu (right click on a row)
@@ -258,7 +374,7 @@ FocusScope {
 
     // --- editing
     function startEdit() {
-        if (currentRow < 0 || editing) return
+        if (currentRow < 0 || editing || currentHidden) return
         const d = rowData(currentRow)
         if (d.category !== "first") {
             pendingText = ""
@@ -525,6 +641,14 @@ FocusScope {
                     }
                 }
                 Item { Layout.fillWidth: true }
+                ToolButton {
+                    readonly property bool allFolded: table.allCollapsed()
+                    text: allFolded ? "▾ Alle ausklappen" : "▸ Alle einklappen"
+                    font.pixelSize: 12
+                    implicitHeight: 32
+                    focusPolicy: Qt.NoFocus
+                    onClicked: { table.collapseAll(!allFolded); table.forceActiveFocus() }
+                }
                 Label {
                     visible: table.filter !== "all"
                     text: table.filterCount + " von " + pageModel.count + " Seiten"
@@ -572,43 +696,94 @@ FocusScope {
                 width: list.width; height: 4; radius: 2
                 color: sx.accent
             }
+            // insert position while dragging a stack
+            Rectangle {
+                z: 20
+                visible: table.stackDragFrom >= 0 && table.stackIndicatorY() >= 0
+                y: table.stackDragFrom >= 0 ? table.stackIndicatorY() - 2 : 0
+                width: list.width; height: 4; radius: 2
+                color: sx.accent
+            }
             section.property: "stack"
             section.criteria: ViewSection.FullString
             section.delegate: Rectangle {
                 id: sec
                 required property string section
-                readonly property int src: parseInt(section.split("|")[0])
+                readonly property var info: table.sectionParts(section)
+                readonly property bool folded: table.collapsed[info.path] === true
+                readonly property bool dragged: table.stackDragFrom === info.src
+                readonly property bool focused: table.currentHidden && table.rowData(table.currentRow) !== null
+                                                && table.rowData(table.currentRow).srcPath === info.path
                 width: ListView.view.width
-                height: 34
-                color: sx.surface3
+                height: table.sectionHeight
+                color: dragged ? sx.tint(sx.accent, 0.18) : sx.surface3
+                opacity: dragged ? 0.7 : 1
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.width: sec.focused ? 2 : 0
+                    border.color: sx.tint(sx.accent, 0.55)
+                }
+                // click folds/unfolds, dragging moves the whole stack
+                MouseArea {
+                    id: secDrag
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    preventStealing: true
+                    hoverEnabled: true
+                    cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                    property bool dragging: false
+                    property real pressY: 0
+                    onPressed: (mouse) => { pressY = mouse.y; dragging = false }
+                    onPositionChanged: (mouse) => {
+                        if (!pressed) return
+                        const p = mapToItem(list, mouse.x, mouse.y)
+                        if (!dragging && Math.abs(mouse.y - pressY) > 8) {
+                            dragging = true
+                            table.beginStackDrag(sec.info.src, sec.info.label, p.y)
+                        } else if (dragging) table.stackDragMove(p.y)
+                    }
+                    onReleased: {
+                        if (dragging) { dragging = false; table.endStackDrag(true) }
+                        else { table.toggleCollapsed(sec.info.path); table.forceActiveFocus() }
+                    }
+                    onCanceled: { if (dragging) { dragging = false; table.endStackDrag(false) } }
+                    ToolTip.visible: containsMouse && !pressed
+                    ToolTip.delay: 900
+                    ToolTip.text: "Klicken klappt den Stapel ein oder aus (Strg+Alt+←/→), Ziehen verschiebt ihn"
+                }
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12; anchors.rightMargin: 6
-                    Label { text: "▤"; color: sx.muted }
+                    anchors.leftMargin: 8; anchors.rightMargin: 6
+                    spacing: 6
+                    Label { text: sec.folded ? "▸" : "▾"; color: sx.muted; font.pixelSize: 15; Layout.preferredWidth: 14 }
+                    Label { text: "⠿"; color: sx.faint; font.pixelSize: 14 }
                     Label {
                         Layout.fillWidth: true
-                        text: sec.section.substring(sec.section.indexOf("|") + 1)
-                        color: sec.section.indexOf("fehlt") >= 0 ? sx.error : sx.text
+                        text: sec.info.label
+                        color: sec.info.label.indexOf("fehlt") >= 0 ? sx.error : sx.text
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
+                    Label { text: sec.info.pages + (sec.info.pages === 1 ? " Seite" : " Seiten"); color: sx.muted; font.pixelSize: 12 }
                     ToolButton {
                         text: "▲"; implicitWidth: 30; implicitHeight: 30; font.pixelSize: 11
-                        enabled: sec.src > 0
+                        enabled: sec.info.src > 0
                         ToolTip.visible: hovered; ToolTip.text: "Stapel nach oben (Strg+Alt+↑)"
-                        onClicked: Backend.moveSource(sec.src, -1)
+                        onClicked: table.moveStack(sec.info.src, -1)
                     }
                     ToolButton {
                         text: "▼"; implicitWidth: 30; implicitHeight: 30; font.pixelSize: 11
+                        enabled: sec.info.src < table.sourceCount() - 1
                         ToolTip.visible: hovered; ToolTip.text: "Stapel nach unten (Strg+Alt+↓)"
-                        onClicked: Backend.moveSource(sec.src, 1)
+                        onClicked: table.moveStack(sec.info.src, 1)
                     }
                 }
             }
             delegate: PageRow {
                 id: rowItem
                 view: table
-                shown: table.categoryPasses(category)
+                shown: table.rowShown(category, srcPath)
                 isCurrent: index === table.currentRow
                 isSelected: table.isSelected(index) && (table.anchorRow !== table.currentRow)
                 currentColumn: table.currentColumn
@@ -681,5 +856,19 @@ FocusScope {
                 }
             }
         }
+    }
+
+    // the stack being dragged follows the mouse
+    Rectangle {
+        z: 30
+        visible: table.stackDragFrom >= 0
+        x: 40
+        y: list.mapToItem(table, 0, table.stackDragY).y + 14
+        width: Math.min(ghostLbl.implicitWidth + 28, list.width - 48)
+        height: 30; radius: 6
+        color: sx.surface
+        border.color: sx.accent; border.width: 2
+        Label { id: ghostLbl; anchors.centerIn: parent; width: parent.width - 20; elide: Text.ElideRight
+                text: "⠿  " + table.stackDragName; color: sx.text; font.weight: Font.DemiBold }
     }
 }
