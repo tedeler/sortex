@@ -340,7 +340,28 @@ impl Project {
                     page.category = cat;
                 }
             }
+            if cat == Category::First {
+                for &r in rows {
+                    p.fill_follow_gap(r);
+                }
+            }
         })
+    }
+
+    /// Pages without status directly above a new first page become follow
+    /// pages of the preceding first page. Deleted pages are skipped; the walk
+    /// stops at the next page that already has a first or follow status.
+    fn fill_follow_gap(&mut self, row: usize) {
+        if row == 0 || row >= self.pages.len() || self.owner_of(row - 1).is_none() {
+            return;
+        }
+        for r in (0..row).rev() {
+            match self.pages[r].category {
+                Category::Undefined => self.pages[r].category = Category::Follow,
+                Category::Delete => {}
+                Category::First | Category::Follow => break,
+            }
+        }
     }
 
     pub fn rotate(&mut self, rows: &[usize], delta: i32) -> bool {
@@ -593,6 +614,29 @@ mod tests {
         p.set_category(&[0], Category::Delete);
         assert_eq!(p.pages[0].category, Category::Delete);
         assert_eq!(p.pages[1].category, Category::First);
+    }
+
+    #[test]
+    fn new_first_page_fills_gap_with_follow_pages() {
+        let mut p = project(&[6]);
+        p.set_category(&[2], Category::Delete);
+        p.set_category(&[4], Category::First);
+        let cats: Vec<Category> = p.pages.iter().map(|pg| pg.category).collect();
+        use Category::*;
+        assert_eq!(cats, vec![First, Follow, Delete, Follow, First, Undefined]);
+        // The walk stops at the preceding first page.
+        p.set_category(&[1], Category::Undefined);
+        p.set_category(&[5], Category::First);
+        assert_eq!(p.pages[1].category, Undefined);
+        // Gap filling is part of the same undo step.
+        p.set_category(&[3], Category::Undefined);
+        p.set_category(&[4], Category::Undefined);
+        p.set_category(&[5], Category::Follow);
+        p.set_category(&[5], Category::First);
+        assert_eq!(p.pages[3].category, Follow);
+        p.undo();
+        assert_eq!(p.pages[3].category, Undefined);
+        assert_eq!(p.pages[5].category, Follow);
     }
 
     #[test]
