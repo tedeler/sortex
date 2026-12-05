@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import de.sortex.app
@@ -16,11 +15,21 @@ ApplicationWindow {
     color: sx.bg
     font.capitalization: Font.MixedCase
 
-    Material.theme: sx.dark ? Material.Dark : Material.Light
-    Material.accent: sx.accent
-    Material.primary: sx.accent
-    Material.background: sx.surface
-    Material.foreground: sx.text
+    // The desktop style (Breeze) draws the controls in the system colours.
+    // Only a forced light/dark scheme overrides the palette; undefined resets a role.
+    palette.window: sx.forced ? sx.bg : undefined
+    palette.windowText: sx.forced ? sx.text : undefined
+    palette.base: sx.forced ? sx.surface : undefined
+    palette.alternateBase: sx.forced ? sx.surface2 : undefined
+    palette.text: sx.forced ? sx.text : undefined
+    palette.button: sx.forced ? sx.surface2 : undefined
+    palette.buttonText: sx.forced ? sx.text : undefined
+    palette.highlight: sx.forced ? sx.accent : undefined
+    palette.highlightedText: sx.forced ? sx.accentText : undefined
+    palette.placeholderText: sx.forced ? sx.faint : undefined
+    palette.toolTipBase: sx.forced ? sx.surface3 : undefined
+    palette.toolTipText: sx.forced ? sx.text : undefined
+    palette.mid: sx.forced ? sx.border : undefined
 
     // colours for the whole UI; other files reach it as "sx" through the context chain
     SxTheme { id: sx; mode: Backend.theme }
@@ -30,7 +39,10 @@ ApplicationWindow {
     readonly property bool dialogOpen: settingsDlg.visible || aboutDlg.visible || scanDlg.visible || keywordDlg.visible
                                        || revertDlg.visible || shortcutsDlg.visible || confirmDlg.visible || restoreDlg.visible
                                        || previewDlg.visible || verifyDlg.visible
-    readonly property bool splitKeys: mode === 0 && !table.editing && !dialogOpen && Backend.pageCount > 0
+    readonly property bool splitKeys: mode === 0 && !table.editing && !table.menuOpen && !dialogOpen && Backend.pageCount > 0
+    // single-key commands (F, S, X, …) only while the table has the focus or its menu is open,
+    // so they never get in the way of typing elsewhere
+    readonly property bool tableKeys: splitKeys && (table.activeFocus || pageMenu.opened || editMenu.opened)
 
     function toast(kind, text) { toasts.add(kind, text) }
 
@@ -181,95 +193,67 @@ ApplicationWindow {
     }
 
     // ------------------------------------------------------------ actions
-    Action { id: aLoad; text: "Stapel laden …   (Strg+O)"; enabled: !win.dialogOpen; onTriggered: win.loadStacks() }
-    Action { id: aOpen; text: "Beschreibung laden …   (Strg+Umschalt+O)"; enabled: !win.dialogOpen; onTriggered: win.openProject() }
-    Action { id: aSave; text: "Speichern   (Strg+S)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
-    Action { id: aSaveAs; text: "Speichern unter …   (Strg+Umschalt+S)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
-    Action { id: aClose; text: "Schließen   (Strg+W)"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
-    Action { id: aExtract; text: "Extrahieren   (Strg+E)"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.extract() }
+    // Shortcuts live on the actions, so menus show them right-aligned like any KDE application.
+    Action { id: aLoad; text: "Stapel laden …"; shortcut: "Ctrl+O"; enabled: !win.dialogOpen; onTriggered: win.loadStacks() }
+    Action { id: aOpen; text: "Beschreibung laden …"; shortcut: "Ctrl+Shift+O"; enabled: !win.dialogOpen; onTriggered: win.openProject() }
+    Action { id: aSave; text: "Speichern"; shortcut: "Ctrl+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
+    Action { id: aSaveAs; text: "Speichern unter …"; shortcut: "Ctrl+Shift+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
+    Action { id: aClose; text: "Schließen"; shortcut: "Ctrl+W"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
+    Action { id: aExtract; text: "Extrahieren"; shortcut: "Ctrl+E"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.extract() }
     Action { id: aVerify; text: "Export prüfen …"; enabled: !win.dialogOpen; onTriggered: verifyFolderDlg.open() }
     Action { id: aClearRecent; text: "Liste leeren"; enabled: recentList.length > 0; onTriggered: Backend.clearRecentFiles() }
-    Action { id: aMoveUp; text: "Nach oben verschieben   (Alt+↑)"; enabled: win.splitKeys; onTriggered: table.moveSelection(-1) }
-    Action { id: aMoveDown; text: "Nach unten verschieben   (Alt+↓)"; enabled: win.splitKeys; onTriggered: table.moveSelection(1) }
-    Action { id: aFilterAll; text: "Alle Seiten   (Strg+Alt+1)"; checkable: true; checked: table.filter === "all"; enabled: win.mode === 0; onTriggered: table.setFilter("all") }
-    Action { id: aFilterOut; text: "Nur Ausgabe   (Strg+Alt+2)"; checkable: true; checked: table.filter === "output"; enabled: win.mode === 0; onTriggered: table.setFilter("output") }
-    Action { id: aFilterDel; text: "Nur gelöschte   (Strg+Alt+3)"; checkable: true; checked: table.filter === "deleted"; enabled: win.mode === 0; onTriggered: table.setFilter("deleted") }
-    Action { id: aFilterFirst; text: "Nur erste Seiten   (Strg+Alt+4)"; checkable: true; checked: table.filter === "first"; enabled: win.mode === 0; onTriggered: table.setFilter("first") }
+    Action { id: aMoveUp; text: "Nach oben verschieben"; shortcut: "Alt+Up"; enabled: win.tableKeys; onTriggered: table.moveSelection(-1) }
+    Action { id: aMoveDown; text: "Nach unten verschieben"; shortcut: "Alt+Down"; enabled: win.tableKeys; onTriggered: table.moveSelection(1) }
+    Action { id: aFilterAll; text: "Alle Seiten"; shortcut: "Ctrl+Alt+1"; checkable: true; checked: table.filter === "all"; enabled: win.mode === 0 && !win.dialogOpen; onTriggered: table.setFilter("all") }
+    Action { id: aFilterOut; text: "Nur Ausgabe"; shortcut: "Ctrl+Alt+2"; checkable: true; checked: table.filter === "output"; enabled: win.mode === 0 && !win.dialogOpen; onTriggered: table.setFilter("output") }
+    Action { id: aFilterDel; text: "Nur gelöschte"; shortcut: "Ctrl+Alt+3"; checkable: true; checked: table.filter === "deleted"; enabled: win.mode === 0 && !win.dialogOpen; onTriggered: table.setFilter("deleted") }
+    Action { id: aFilterFirst; text: "Nur erste Seiten"; shortcut: "Ctrl+Alt+4"; checkable: true; checked: table.filter === "first"; enabled: win.mode === 0 && !win.dialogOpen; onTriggered: table.setFilter("first") }
     Action { id: aRepo; text: "Repository im Browser öffnen"; onTriggered: win.openRepository() }
-    Shortcut { sequence: "Ctrl+Alt+1"; enabled: aFilterAll.enabled && !win.dialogOpen; onActivated: table.setFilter("all") }
-    Shortcut { sequence: "Ctrl+Alt+2"; enabled: aFilterOut.enabled && !win.dialogOpen; onActivated: table.setFilter("output") }
-    Shortcut { sequence: "Ctrl+Alt+3"; enabled: aFilterDel.enabled && !win.dialogOpen; onActivated: table.setFilter("deleted") }
-    Shortcut { sequence: "Ctrl+Alt+4"; enabled: aFilterFirst.enabled && !win.dialogOpen; onActivated: table.setFilter("first") }
     readonly property var recentList: JSON.parse(Backend.recentFiles === "" ? "[]" : Backend.recentFiles)
-    Action { id: aQuit; text: "Beenden   (Strg+Q)"; onTriggered: win.close() }
-    Action { id: aUndo; text: "Rückgängig   (Strg+Z)"; enabled: Backend.canUndo && !table.editing && !win.dialogOpen; onTriggered: Backend.undo() }
-    Action { id: aRedo; text: "Wiederholen   (Strg+Y)"; enabled: Backend.canRedo && !table.editing && !win.dialogOpen; onTriggered: Backend.redo() }
+    Action { id: aQuit; text: "Beenden"; shortcut: "Ctrl+Q"; onTriggered: win.close() }
+    Action { id: aUndo; text: "Rückgängig"; shortcut: "Ctrl+Z"; enabled: Backend.canUndo && !table.editing && !win.dialogOpen; onTriggered: Backend.undo() }
+    Action { id: aRedo; text: "Wiederholen"; shortcut: "Ctrl+Y"; enabled: Backend.canRedo && !table.editing && !win.dialogOpen; onTriggered: Backend.redo() }
     Shortcut { sequence: "Ctrl+Shift+Z"; enabled: aRedo.enabled; onActivated: Backend.redo() }
-    Action { id: aCopy; text: "Kopieren   (Strg+C)"; enabled: win.splitKeys; onTriggered: table.copyCell() }
-    Action { id: aPaste; text: "Einfügen   (Strg+V)"; enabled: win.splitKeys; onTriggered: table.pasteCell(win.clipboardText()) }
-    Action { id: aClear; text: "Zellen leeren"; enabled: win.splitKeys; onTriggered: table.clearCells() }
-    Action { id: aFirst; text: "Erste Seite   (F)"; enabled: win.splitKeys; onTriggered: table.setCategory("first") }
-    Action { id: aFollow; text: "Folgeseite   (S)"; enabled: win.splitKeys; onTriggered: table.setCategory("follow") }
-    Action { id: aDelete; text: "Löschen   (X)"; enabled: win.splitKeys; onTriggered: table.setCategory("delete") }
-    Action { id: aRotR; text: "Rechts drehen   (R)"; enabled: win.splitKeys; onTriggered: table.rotate(90) }
-    Action { id: aRotL; text: "Links drehen   (Umschalt+R)"; enabled: win.splitKeys; onTriggered: table.rotate(-90) }
-    Action { id: aAccept; text: "Vorgeschlagene Drehung übernehmen   (D)"; enabled: win.splitKeys; onTriggered: table.acceptRotation() }
-    Action { id: aAcceptAll; text: "Alle Drehvorschläge übernehmen   (Strg+D)"; enabled: win.splitKeys
+    Action { id: aCopy; text: "Kopieren"; shortcut: "Ctrl+C"; enabled: win.splitKeys; onTriggered: table.copyCell() }
+    Action { id: aPaste; text: "Einfügen"; shortcut: "Ctrl+V"; enabled: win.splitKeys; onTriggered: table.pasteCell(win.clipboardText()) }
+    Action { id: aClear; text: "Zellen leeren"; shortcut: "Del"; enabled: win.tableKeys; onTriggered: table.clearCells() }
+    Action { id: aFirst; text: "Erste Seite"; shortcut: "F"; enabled: win.tableKeys; onTriggered: table.setCategory("first") }
+    Action { id: aFollow; text: "Folgeseite"; shortcut: "S"; enabled: win.tableKeys; onTriggered: table.setCategory("follow") }
+    Action { id: aDelete; text: "Löschen"; shortcut: "X"; enabled: win.tableKeys; onTriggered: table.setCategory("delete") }
+    Action { id: aRotR; text: "Rechts drehen"; shortcut: "R"; enabled: win.tableKeys; onTriggered: table.rotate(90) }
+    Action { id: aRotL; text: "Links drehen"; shortcut: "Shift+R"; enabled: win.tableKeys; onTriggered: table.rotate(-90) }
+    Action { id: aAccept; text: "Vorgeschlagene Drehung übernehmen"; shortcut: "D"; enabled: win.tableKeys; onTriggered: table.acceptRotation() }
+    Action { id: aAcceptAll; text: "Alle Drehvorschläge übernehmen"; shortcut: "Ctrl+D"; enabled: win.splitKeys
              onTriggered: { const n = Backend.acceptAllRotations(); win.toast("info", n + " Drehvorschläge übernommen") } }
-    Action { id: aNext; text: "Nächste unvollständige Seite   (N)"; enabled: win.splitKeys; onTriggered: table.nextIncomplete() }
-    Action { id: aStackUp; text: "Stapel nach oben   (Strg+Alt+Up)"; enabled: win.splitKeys
+    Action { id: aNext; text: "Nächste unvollständige Seite"; shortcut: "N"; enabled: win.tableKeys; onTriggered: table.nextIncomplete() }
+    Action { id: aStackUp; text: "Stapel nach oben"; shortcut: "Ctrl+Alt+Up"; enabled: win.splitKeys
              onTriggered: Backend.moveSource(table.rowData(table.currentRow).source, -1) }
-    Action { id: aStackDown; text: "Stapel nach unten   (Strg+Alt+Down)"; enabled: win.splitKeys
+    Action { id: aStackDown; text: "Stapel nach unten"; shortcut: "Ctrl+Alt+Down"; enabled: win.splitKeys
              onTriggered: Backend.moveSource(table.rowData(table.currentRow).source, 1) }
     Action { id: aScanDate; text: "Scan-Datum ändern …"; enabled: Backend.pageCount > 0 && !win.dialogOpen
              onTriggered: scanDlg.ask(JSON.parse(Backend.sourcesJson()).map(s => ({source: s.source, name: s.name, suggestion: s.scanDate}))) }
-    Action { id: aModeSplit; text: "Aufteilen und Taggen   (Strg+1)"; onTriggered: { win.mode = 0; table.forceActiveFocus() } }
-    Action { id: aModeUpload; text: "Upload   (Strg+2)"; onTriggered: win.mode = 1 }
-    Action { id: aZoomIn; text: "Vergrößern   (Strg++)"; enabled: win.mode === 0; onTriggered: viewer.zoomBy(1.25) }
+    Action { id: aModeSplit; text: "Aufteilen und Taggen"; shortcut: "Ctrl+1"; onTriggered: { win.mode = 0; table.forceActiveFocus() } }
+    Action { id: aModeUpload; text: "Upload"; shortcut: "Ctrl+2"; onTriggered: win.mode = 1 }
+    Action { id: aZoomIn; text: "Vergrößern"; shortcut: "Ctrl++"; enabled: win.mode === 0; onTriggered: viewer.zoomBy(1.25) }
     Shortcut { sequence: "Ctrl+="; enabled: win.mode === 0; onActivated: viewer.zoomBy(1.25) }
-    Action { id: aZoomOut; text: "Verkleinern   (Strg+-)"; enabled: win.mode === 0; onTriggered: viewer.zoomBy(1 / 1.25) }
-    Action { id: aFit; text: "Ganze Seite   (Strg+0)"; enabled: win.mode === 0; onTriggered: viewer.fit() }
+    Action { id: aZoomOut; text: "Verkleinern"; shortcut: "Ctrl+-"; enabled: win.mode === 0; onTriggered: viewer.zoomBy(1 / 1.25) }
+    Action { id: aFit; text: "Ganze Seite"; shortcut: "Ctrl+0"; enabled: win.mode === 0; onTriggered: viewer.fit() }
     Shortcut { sequence: "Ctrl+Shift+Left"; enabled: win.mode === 0; onActivated: viewer.pan(-120, 0) }
     Shortcut { sequence: "Ctrl+Shift+Right"; enabled: win.mode === 0; onActivated: viewer.pan(120, 0) }
     Shortcut { sequence: "Ctrl+Shift+Up"; enabled: win.mode === 0; onActivated: viewer.pan(0, -120) }
     Shortcut { sequence: "Ctrl+Shift+Down"; enabled: win.mode === 0; onActivated: viewer.pan(0, 120) }
-    Action { id: aUploadFolder; text: "Verzeichnis wählen …   (Strg+Umschalt+L)"; enabled: !Backend.uploading; onTriggered: { win.mode = 1; uploadFolderDlg.open() } }
-    Action { id: aUploadLast; text: "Letzten Durchlauf laden   (Strg+L)"; enabled: Backend.lastRunDir !== "" && !Backend.uploading
+    Action { id: aUploadFolder; text: "Verzeichnis wählen …"; shortcut: "Ctrl+Shift+L"; enabled: !Backend.uploading && !win.dialogOpen
+             onTriggered: { win.mode = 1; uploadFolderDlg.open() } }
+    Action { id: aUploadLast; text: "Letzten Durchlauf laden"; shortcut: "Ctrl+L"; enabled: Backend.lastRunDir !== "" && !Backend.uploading && !win.dialogOpen
              onTriggered: { win.mode = 1; upload.scan(Backend.lastRunDir) } }
-    Action { id: aUpload; text: "Hochladen   (Strg+Enter)"; enabled: win.mode === 1 && !Backend.uploading && Backend.connectionState === 1 && !win.dialogOpen
+    Action { id: aUpload; text: "Hochladen"; shortcut: "Ctrl+Return"; enabled: win.mode === 1 && !Backend.uploading && Backend.connectionState === 1 && !win.dialogOpen
              onTriggered: win.startUpload() }
     Shortcut { sequence: "Ctrl+Enter"; enabled: aUpload.enabled; onActivated: win.startUpload() }
     Action { id: aRetry; text: "Fehlgeschlagene erneut hochladen"; enabled: Backend.uploadFailedCount > 0 && !Backend.uploading; onTriggered: Backend.startUpload(true) }
-    Action { id: aRevert; text: "Upload zurücknehmen …   (Strg+Umschalt+Entf)"; enabled: !win.dialogOpen; onTriggered: revertDlg.open() }
-    Action { id: aSettings; text: "Einstellungen …   (Strg+,)"; enabled: !win.dialogOpen; onTriggered: settingsDlg.open() }
-    Action { id: aShortcuts; text: "Tastenkürzel   (F1)"; enabled: !win.dialogOpen; onTriggered: shortcutsDlg.open() }
+    Action { id: aRevert; text: "Upload zurücknehmen …"; shortcut: "Ctrl+Shift+Del"; enabled: !win.dialogOpen; onTriggered: revertDlg.open() }
+    Action { id: aSettings; text: "Einstellungen …"; shortcut: "Ctrl+,"; enabled: !win.dialogOpen; onTriggered: settingsDlg.open() }
+    Action { id: aShortcuts; text: "Tastenkürzel"; shortcut: "F1"; enabled: !win.dialogOpen; onTriggered: shortcutsDlg.open() }
     Action { id: aAbout; text: "Über Sortex"; enabled: !win.dialogOpen; onTriggered: aboutDlg.open() }
-
-    Shortcut { sequence: "Ctrl+O"; enabled: aLoad.enabled; onActivated: aLoad.trigger() }
-    Shortcut { sequence: "Ctrl+Shift+O"; enabled: aOpen.enabled; onActivated: aOpen.trigger() }
-    Shortcut { sequence: "Ctrl+S"; enabled: aSave.enabled; onActivated: aSave.trigger() }
-    Shortcut { sequence: "Ctrl+Shift+S"; enabled: aSaveAs.enabled; onActivated: aSaveAs.trigger() }
-    Shortcut { sequence: "Ctrl+W"; enabled: aClose.enabled; onActivated: aClose.trigger() }
-    Shortcut { sequence: "Ctrl+E"; enabled: aExtract.enabled; onActivated: aExtract.trigger() }
-    Shortcut { sequence: "Ctrl+Q"; enabled: aQuit.enabled; onActivated: aQuit.trigger() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: aUndo.enabled; onActivated: aUndo.trigger() }
-    Shortcut { sequence: "Ctrl+Y"; enabled: aRedo.enabled; onActivated: aRedo.trigger() }
-    Shortcut { sequence: "Ctrl+C"; enabled: aCopy.enabled; onActivated: aCopy.trigger() }
-    Shortcut { sequence: "Ctrl+V"; enabled: aPaste.enabled; onActivated: aPaste.trigger() }
-    Shortcut { sequence: "Ctrl+D"; enabled: aAcceptAll.enabled; onActivated: aAcceptAll.trigger() }
-    Shortcut { sequence: "Ctrl+Alt+Up"; enabled: aStackUp.enabled; onActivated: aStackUp.trigger() }
-    Shortcut { sequence: "Ctrl+Alt+Down"; enabled: aStackDown.enabled; onActivated: aStackDown.trigger() }
-    Shortcut { sequence: "Ctrl+1"; enabled: aModeSplit.enabled; onActivated: aModeSplit.trigger() }
-    Shortcut { sequence: "Ctrl+2"; enabled: aModeUpload.enabled; onActivated: aModeUpload.trigger() }
-    Shortcut { sequence: "Ctrl++"; enabled: aZoomIn.enabled; onActivated: aZoomIn.trigger() }
-    Shortcut { sequence: "Ctrl+-"; enabled: aZoomOut.enabled; onActivated: aZoomOut.trigger() }
-    Shortcut { sequence: "Ctrl+0"; enabled: aFit.enabled; onActivated: aFit.trigger() }
-    Shortcut { sequence: "Ctrl+Return"; enabled: aUpload.enabled; onActivated: aUpload.trigger() }
-    Shortcut { sequence: "Ctrl+,"; enabled: aSettings.enabled; onActivated: aSettings.trigger() }
-    Shortcut { sequence: "F1"; enabled: aShortcuts.enabled; onActivated: aShortcuts.trigger() }
-    Shortcut { sequence: "Ctrl+L"; enabled: aUploadLast.enabled && !win.dialogOpen; onActivated: aUploadLast.trigger() }
-    Shortcut { sequence: "Ctrl+Shift+L"; enabled: aUploadFolder.enabled && !win.dialogOpen; onActivated: aUploadFolder.trigger() }
-    Shortcut { sequence: "Ctrl+Shift+Del"; enabled: aRevert.enabled; onActivated: aRevert.trigger() }
 
     menuBar: MenuBar {
         Menu {
@@ -307,6 +291,7 @@ ApplicationWindow {
             MenuItem { action: aQuit }
         }
         Menu {
+            id: editMenu
             title: "&Bearbeiten"
             width: 400
             MenuItem { action: aUndo }
@@ -314,9 +299,10 @@ ApplicationWindow {
             MenuSeparator {}
             MenuItem { action: aCopy }
             MenuItem { action: aPaste }
-            MenuItem { action: aClear; text: "Zellen leeren   (Entf)" }
+            MenuItem { action: aClear }
         }
         Menu {
+            id: pageMenu
             title: "&Seite"
             width: 400
             MenuItem { action: aFirst }
@@ -372,8 +358,6 @@ ApplicationWindow {
     }
 
     header: ToolBar {
-        Material.background: sx.surface
-        Material.elevation: 0
         implicitHeight: 56
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: sx.border }
         RowLayout {

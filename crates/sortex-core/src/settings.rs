@@ -23,6 +23,9 @@ pub struct Settings {
     pub recent_files: Vec<String>,
 }
 
+/// Where releases come from.
+pub const DEFAULT_UPDATE_URL: &str = "https://github.com/tedeler/sortex";
+
 impl Default for Settings {
     fn default() -> Self {
         let docs = directories::UserDirs::new()
@@ -33,7 +36,7 @@ impl Default for Settings {
             output_dir: docs.join("Sortex").to_string_lossy().into_owned(),
             blank_sensitivity: 5,
             theme: "system".into(),
-            update_url: "https://github.com/OWNER/sortex".into(),
+            update_url: DEFAULT_UPDATE_URL.into(),
             last_run_dir: String::new(),
             last_open_dir: String::new(),
             recent_files: Vec::new(),
@@ -81,10 +84,15 @@ impl Settings {
     }
 
     pub fn load_from(path: &Path) -> Self {
-        std::fs::read_to_string(path)
+        let mut s: Settings = std::fs::read_to_string(path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // early versions stored a placeholder repository
+        if s.update_url.contains("/OWNER/") || s.update_url.trim().is_empty() {
+            s.update_url = DEFAULT_UPDATE_URL.into();
+        }
+        s
     }
 
     /// Put `path` at the top of the recent files (at most [`MAX_RECENT`]).
