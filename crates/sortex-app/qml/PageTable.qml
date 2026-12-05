@@ -367,7 +367,6 @@ FocusScope {
                 }
             }
 
-
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -378,7 +377,6 @@ FocusScope {
             keyNavigationEnabled: false
             activeFocusOnTab: false
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
             section.property: "stack"
             section.criteria: ViewSection.FullString
             section.delegate: Rectangle {
