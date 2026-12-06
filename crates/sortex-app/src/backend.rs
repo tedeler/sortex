@@ -504,7 +504,13 @@ impl qobject::Backend {
 
     // ------------------------------------------------------------- rows
 
-    fn row_value(st: &State, row: usize, doc_no: &HashMap<usize, usize>, complete: &HashSet<usize>) -> Value {
+    fn row_value(
+        st: &State,
+        row: usize,
+        doc_no: &HashMap<usize, usize>,
+        complete: &HashSet<usize>,
+        moved: &[bool],
+    ) -> Value {
         let p = &st.project;
         let page = &p.pages[row];
         let src = &p.sources[page.source];
@@ -518,6 +524,8 @@ impl qobject::Backend {
         json!({
             "row": row,
             "num": p.original_number(row),
+            // moved away from its place in the paper stack; `num` stays the original position
+            "moved": moved.get(row).copied().unwrap_or(false),
             "source": page.source,
             "srcPath": src.path.to_string_lossy(),
             // section key: index, path and page count of the stack, then its label (separated by U+001F)
@@ -542,8 +550,9 @@ impl qobject::Backend {
             let docs = st.project.documents();
             let doc_no: HashMap<usize, usize> = docs.iter().enumerate().map(|(i, d)| (d.first_row, i + 1)).collect();
             let complete: HashSet<usize> = docs.iter().filter(|d| d.is_complete()).map(|d| d.first_row).collect();
+            let moved = st.project.moved_rows();
             let rows: Vec<String> = (0..st.project.pages.len())
-                .map(|r| Self::row_value(&*st, r, &doc_no, &complete).to_string())
+                .map(|r| Self::row_value(&*st, r, &doc_no, &complete, &moved).to_string())
                 .collect();
             let reset = rows.len() != st.row_json.len();
             let mut changed = Vec::new();
