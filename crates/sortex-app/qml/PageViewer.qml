@@ -36,10 +36,13 @@ Rectangle {
         if (url === "") return
         let i = slotUrls.indexOf(url)
         if (i < 0) {
-            // reuse the least recently used slot, never the one of the current page
+            // reuse the least recently used slot, never the one of the current page.
+            // Before the first large image is known largeUrl is "", which must not
+            // protect the empty slots: otherwise no slot is free and the first page
+            // stays on its blurry thumbnail.
             i = -1
             for (let k = 0; k < poolSize; k++) {
-                if (slotUrls[k] === largeUrl && largeUrl !== url) continue
+                if (largeUrl !== "" && slotUrls[k] === largeUrl && largeUrl !== url) continue
                 if (i < 0 || slotUse[k] < slotUse[i]) i = k
             }
             const u = slotUrls.slice(); u[i] = url; slotUrls = u
