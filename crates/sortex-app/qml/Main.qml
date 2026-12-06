@@ -208,6 +208,17 @@ ApplicationWindow {
         if (err !== "") win.toast("error", err)
         else { win.mode = 0; table.forceActiveFocus() }
     }
+    // back to the state after program start: no project, splitting view, all pages shown, whole page
+    function closeProject() {
+        guardDirty(() => {
+            Backend.closeProject()
+            if (Backend.pageCount > 0) return   // refused (still extracting)
+            win.mode = 0
+            table.resetView()
+            viewer.fit()
+            table.forceActiveFocus()
+        })
+    }
     function openProject() { guardDirty(() => win.chooseProject("Beschreibung (JSON) laden", "Sortex-Beschreibung oder Visual-PDF-Splitter-Projekt (*.json)")) }
     function importLegacy() { guardDirty(() => win.chooseProject("Projekt des Visual PDF Splitter importieren", "Visual-PDF-Splitter-Projekt (*.json)")) }
     function save() {
@@ -257,7 +268,7 @@ ApplicationWindow {
     Action { id: aImportLegacy; text: "Visual-PDF-Splitter-Projekt importieren …"; enabled: !win.dialogOpen; onTriggered: win.importLegacy() }
     Action { id: aSave; text: "Speichern"; shortcut: "Ctrl+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
     Action { id: aSaveAs; text: "Speichern unter …"; shortcut: "Ctrl+Shift+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.saveAs() }
-    Action { id: aClose; text: "Schließen"; shortcut: "Ctrl+W"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
+    Action { id: aClose; text: "Schließen"; shortcut: "Ctrl+W"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.closeProject() }
     Action { id: aExtract; text: "Extrahieren"; shortcut: "Ctrl+E"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.extract() }
     Action { id: aVerify; text: "Export prüfen …"; enabled: !win.dialogOpen; onTriggered: win.chooseVerifyFolder() }
     Action { id: aClearRecent; text: "Liste leeren"; enabled: recentList.length > 0; onTriggered: Backend.clearRecentFiles() }
@@ -461,6 +472,7 @@ ApplicationWindow {
             }
             ToolButton { action: aLoad; text: "Stapel laden"; icon.name: "document-open"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+O" }
             ToolButton { action: aSave; text: "Speichern"; icon.name: "document-save"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+S" }
+            ToolButton { action: aClose; text: "Schließen"; icon.name: "document-close"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Projekt schließen (Strg+W)" }
             ToolButton { action: aUndo; text: "↶"; font.pixelSize: 18; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Rückgängig (Strg+Z)" }
             ToolButton { action: aRedo; text: "↷"; font.pixelSize: 18; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Wiederholen (Strg+Y)" }
             Button {

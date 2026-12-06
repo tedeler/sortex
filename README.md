@@ -35,6 +35,8 @@ Geschrieben in Rust mit Qt 6 (QML), Hauptziel ist KDE Plasma 6 auf Kubuntu 26.04
    Jede Seite bekommt unten den Stempel `Scan 05.12.2025 · Seite 123` (laufende Nummer im Papierstapel).
 4. **Upload** (Strg+2, dann Strg+L und Strg+Enter): lädt den letzten Durchlauf oder ein beliebiges Verzeichnis (mit Unterverzeichnissen) hoch – so auch die Migration eines bestehenden Archivs. Jeder Upload bekommt das Tag `sortex-upload-<Run-ID>` und lässt sich über **Upload → Upload zurücknehmen** komplett aus Paperless löschen.
 
+**Datei → Schließen** (Strg+W) schließt das Projekt; Sortex steht dann wieder wie nach dem Start da.
+
 Alle Tastenkürzel: **F1** im Programm.
 
 Protokoll: `sortex --log-level info --log-file ~/sortex.log` (Stufen `err`, `warn`, `info`, `debug`).

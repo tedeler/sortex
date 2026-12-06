@@ -75,6 +75,12 @@ FocusScope {
         for (let i = 0; i < pageModel.count; i++) if (categoryPasses(pageModel.get(i).category)) n++
         return n
     }
+    // the view as after program start (used when the project is closed)
+    function resetView() {
+        filter = "all"
+        collapsed = ({})
+        currentRow = -1; anchorRow = -1
+    }
     function setFilter(f) {
         filter = f
         const r = nearestVisible(currentRow < 0 ? 0 : currentRow, 0)
