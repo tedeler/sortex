@@ -172,6 +172,10 @@ pub mod qobject {
         #[qinvokable]
         fn check_updates(self: Pin<&mut Backend>);
         #[qinvokable]
+        fn install_update(self: Pin<&mut Backend>);
+        #[qinvokable]
+        fn relaunch(self: &Backend);
+        #[qinvokable]
         fn autosave(self: Pin<&mut Backend>);
         #[qinvokable]
         fn autosave_info(self: &Backend) -> QString;
@@ -249,6 +253,9 @@ struct State {
     upload_tag: Option<String>,
     upload_run_json: Option<PathBuf>,
     upload_generation: u64,
+    /// Debian package of the newer release found by the last update check.
+    update_asset: Option<update::Asset>,
+    update_installing: bool,
 }
 
 pub struct BackendRust {
@@ -1793,12 +1800,87 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         std::thread::spawn(move || {
             let r = update::check(&url, sortex_core::VERSION);
-            let v = match r {
-                Ok(i) => json!({"ok": true, "newer": i.newer, "latest": i.latest, "url": i.url}),
-                Err(e) => json!({"ok": false, "error": format!("{e:#}")}),
-            };
-            let _ = qt.queue(move |mut b| b.as_mut().update_result(qs(v.to_string())));
+            let _ = qt.queue(move |mut b| {
+                let v = match r {
+                    Ok(i) => {
+                        let asset = if i.newer { i.asset.clone() } else { None };
+                        // why the update cannot be installed from here, if it is newer
+                        let blocker = match (&asset, i.newer) {
+                            (_, false) => None,
+                            (None, true) => Some("Das Release enthält kein Debian-Paket für diesen Rechner.".to_string()),
+                            (Some(_), true) => update::install_blocker(),
+                        };
+                        let installable = asset.is_some() && blocker.is_none();
+                        b.as_mut().st().update_asset = if installable { asset } else { None };
+                        json!({"ok": true, "newer": i.newer, "latest": i.latest, "url": i.url,
+                               "installable": installable, "hint": blocker.unwrap_or_default()})
+                    }
+                    Err(e) => json!({"ok": false, "error": format!("{e:#}")}),
+                };
+                b.as_mut().update_result(qs(v.to_string()));
+            });
         });
+    }
+
+    /// Download the package found by `check_updates` and install it with
+    /// pkexec + apt-get. Reports through `update_result` with a "phase":
+    /// download (with progress), install, done or error.
+    pub fn install_update(mut self: Pin<&mut Self>) {
+        let st = self.as_mut().st();
+        if st.update_installing {
+            return;
+        }
+        let Some(asset) = st.update_asset.clone() else {
+            self.as_mut().update_result(qs(json!({"phase": "error", "error": "Bitte zuerst nach Updates suchen."}).to_string()));
+            return;
+        };
+        st.update_installing = true;
+        log::info(format!("Update: lade {}", asset.url));
+        let qt = self.qt_thread();
+        self.as_mut().update_result(qs(json!({"phase": "download", "progress": 0.0}).to_string()));
+        std::thread::spawn(move || {
+            let mut last = std::time::Instant::now();
+            let r = update::download(&asset, sortex_core::VERSION, |p| {
+                if last.elapsed() >= std::time::Duration::from_millis(150) {
+                    last = std::time::Instant::now();
+                    let _ = qt.queue(move |mut b| {
+                        b.as_mut().update_result(qs(json!({"phase": "download", "progress": p}).to_string()))
+                    });
+                }
+            })
+            .and_then(|deb| {
+                let _ = qt.queue(|mut b| b.as_mut().update_result(qs(json!({"phase": "install"}).to_string())));
+                let r = update::install(&deb);
+                if let Some(dir) = deb.parent() {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                r
+            });
+            let _ = qt.queue(move |mut b| {
+                b.as_mut().st().update_installing = false;
+                let v = match r {
+                    Ok(()) => {
+                        b.as_mut().st().update_asset = None;
+                        b.as_mut().toast("info", &format!("Update {} installiert. Nach einem Neustart ist es aktiv.", asset.name));
+                        json!({"phase": "done"})
+                    }
+                    Err(e) => {
+                        let text = format!("{e:#}");
+                        b.as_mut().toast("error", &text);
+                        json!({"phase": "error", "error": text})
+                    }
+                };
+                b.as_mut().update_result(qs(v.to_string()));
+            });
+        });
+    }
+
+    /// Start a new instance of the (updated) program; the caller closes this one.
+    pub fn relaunch(&self) {
+        let exe = update::running_exe();
+        if let Err(e) = std::process::Command::new(&exe).spawn() {
+            log::error(format!("Neustart fehlgeschlagen ({}): {e}", exe.display()));
+        }
     }
 
     pub fn autosave(mut self: Pin<&mut Self>) {

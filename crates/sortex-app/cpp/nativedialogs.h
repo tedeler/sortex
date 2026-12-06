@@ -60,8 +60,9 @@ public:
     // settings: Backend.settingsJson(); test(url, token); save(map) returns "" or an error
     Q_INVOKABLE void settings(const QString &json, const QJSValue &test, const QJSValue &save);
     Q_INVOKABLE void connectionTested(bool ok, const QString &text);
-    // check() starts the update check, its answer comes back through updateResult()
-    Q_INVOKABLE void about(const QString &version, const QJSValue &check);
+    // check() starts the update check, install() downloads and installs the newer
+    // release; both answer through updateResult(). restart() after the dialog closed.
+    Q_INVOKABLE void about(const QString &version, const QJSValue &check, const QJSValue &install, const QJSValue &restart);
     Q_INVOKABLE void updateResult(const QString &json);
     Q_INVOKABLE void shortcuts();
     // plan: Backend.exportPlan(); confirmed(); showRow(row) on double click

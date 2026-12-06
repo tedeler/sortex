@@ -90,7 +90,7 @@ Neue Funktionen entstehen auf einem Feature-Branch und kommen per Pull Request n
 
 1. `git switch -c feat/mein-feature`, entwickeln, pushen, Pull Request öffnen – **CI** baut und testet.
 2. Pull Request als **Squash-Merge** übernehmen. Der Titel wird zur Commit-Nachricht: `feat: …` → neue Nebenversion, `fix: …` → Patch, `feat!: …` → Hauptversion.
-3. Danach baut **Release** automatisch das Debian-Paket, setzt die Version, taggt und veröffentlicht ein GitHub-Release. Sortex findet es über „Über Sortex → Nach Updates suchen“.
+3. Danach baut **Release** automatisch das Debian-Paket, setzt die Version, taggt und veröffentlicht ein GitHub-Release. Sortex findet es über „Über Sortex → Nach Updates suchen“ und installiert es dort mit „Update installieren“ (Passwortabfrage über pkexec).
 
 Einmalig nach dem Anlegen des Repositorys:
 
