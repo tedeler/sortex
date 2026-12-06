@@ -242,6 +242,9 @@ struct State {
     large: HashMap<Key, PathBuf>,
     renderer: Option<Arc<LargeRenderer>>,
     row_json: Vec<String>,
+    /// Send all rows on the next refresh, even if their number did not change
+    /// (a new project, or closing one: 0 rows before and after the clear).
+    force_reset: bool,
     save_path: Option<PathBuf>,
     generation: u64,
     autosave_pending: bool,
@@ -554,7 +557,7 @@ impl qobject::Backend {
             let rows: Vec<String> = (0..st.project.pages.len())
                 .map(|r| Self::row_value(&*st, r, &doc_no, &complete, &moved).to_string())
                 .collect();
-            let reset = rows.len() != st.row_json.len();
+            let reset = std::mem::take(&mut st.force_reset) || rows.len() != st.row_json.len();
             let mut changed = Vec::new();
             if !reset {
                 for (i, r) in rows.iter().enumerate() {
@@ -659,6 +662,7 @@ impl qobject::Backend {
             st.project = project;
             st.save_path = save_path;
             st.row_json.clear();
+            st.force_reset = true;
             st.generation += 1;
             let jobs: Vec<(PathBuf, u32)> =
                 st.project.sources.iter().map(|s| (s.path.clone(), s.page_count)).collect();
@@ -956,9 +960,30 @@ impl qobject::Backend {
         qs(self.rust().st.save_path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default())
     }
 
+    /// Close the current project and return to the state after program start:
+    /// no stacks, no save path, empty undo history, no pending autosave and no
+    /// queued renders for the old pages. Refused while the backend is busy
+    /// (extracting), because that result belongs to the project.
     pub fn close_project(mut self: Pin<&mut Self>) {
+        if self.rust().busy {
+            let what = self.rust().busy_text.to_string();
+            self.as_mut().toast("warning", &format!("Das Projekt lässt sich erst schließen, wenn das fertig ist: {what}"));
+            return;
+        }
+        if let Some(r) = self.as_mut().st().renderer.clone() {
+            r.replace_queue(Vec::new());
+        }
+        {
+            let st = self.as_mut().st();
+            st.autosave_pending = false;
+            st.texts.clear();
+            st.thumbs.clear();
+            st.large.clear();
+        }
+        // a new generation also drops analysis results still on their way
         self.as_mut().install_project(Project::default(), false, None);
         let _ = std::fs::remove_file(settings::autosave_file());
+        log::info("Projekt geschlossen");
     }
 
     // ------------------------------------------------------------- editing

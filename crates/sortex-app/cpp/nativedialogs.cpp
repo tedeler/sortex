@@ -676,6 +676,7 @@ void NativeDialogs::shortcuts()
           {"Strg+Alt+O", "Stapel unten anfügen (oder PDFs ins Fenster ziehen)"},
           {"Strg+Umschalt+O", "Beschreibung laden"},
           {"Strg+S", "Speichern"},
+          {"Strg+W", "Projekt schließen"},
           {"Strg+E", "Extrahieren"},
           {"Strg+Z / Strg+Y", "Rückgängig / Wiederholen"},
           {"Strg+1 / Strg+2", "Aufteilen / Upload"},
