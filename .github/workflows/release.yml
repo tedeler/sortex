@@ -1,7 +1,8 @@
 # After a pull request was squash-merged into main: bump the version,
 # build the Debian package and publish a GitHub release.
 #
-# Version bump from the squash commit title (Conventional Commits):
+# Version bump from the commit titles since the last tag (Conventional Commits,
+# biggest bump wins):
 #   "feat!: …" or "BREAKING CHANGE" → major, "feat: …" → minor, anything else → patch
 name: Release
 
@@ -44,7 +45,9 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo none)
-          msg=$(git log -1 --pretty=%B)
+          if [ "$last" = none ]; then range=HEAD; else range="$last..HEAD"; fi
+          # every commit since the last tag, so features from a failed release are not lost
+          msg=$(git log --pretty='%B%n---END---' "$range")
           python3 tools/next_version.py "$last" "$msg" > version.txt
           echo "version=$(cat version.txt)" >> "$GITHUB_OUTPUT"
           echo "Letzte Version: $last, neue Version: $(cat version.txt)"

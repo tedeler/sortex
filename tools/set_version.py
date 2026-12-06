@@ -9,5 +9,5 @@ p = "Cargo.toml"
 s = open(p).read()
 s = re.sub(r'(\[workspace\.package\][^\[]*?version = ")[^"]+(")', rf"\g<1>{v}\2", s, count=1, flags=re.S)
 open(p, "w").write(s)
-subprocess.run(["cargo", "update", "-w", "--offline"], check=False)
+subprocess.run(["cargo", "update", "-w"], check=True)
 print(v)
