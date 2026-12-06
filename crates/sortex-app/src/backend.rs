@@ -1807,6 +1807,12 @@ impl qobject::Backend {
         let url = self.rust().st.settings.paperless_url.clone();
         let token = self.rust().st.token.clone().unwrap_or_default();
         let name = tag_name.to_string();
+        // Deleting the upload tag while Paperless still consumes documents of
+        // this upload makes those fail with "Tag matching query does not exist".
+        if let Some(msg) = revert_blocked(self.rust().uploading, self.rust().st.upload_tag.as_deref(), &self.rust().st.upload_rows, &name) {
+            self.as_mut().toast("error", &msg);
+            return;
+        }
         self.as_mut().set_busy(true);
         self.as_mut().set_busy_text(qs("Upload wird zurückgenommen …"));
         let qt = self.qt_thread();
@@ -1967,10 +1973,28 @@ impl qobject::Backend {
     }
 }
 
+/// Why a revert of upload `name` must wait, if it must.
+fn revert_blocked(uploading: bool, current_tag: Option<&str>, rows: &[UploadRow], name: &str) -> Option<String> {
+    if current_tag != Some(name) {
+        return None;
+    }
+    if uploading || rows.iter().any(|r| r.state == "sending" || r.state == "processing") {
+        return Some(
+            "Dieser Upload wird noch von Paperless verarbeitet. Bitte warten, bis alle Dokumente fertig sind, dann zurücknehmen."
+                .into(),
+        );
+    }
+    None
+}
+
 fn short_msg(m: &str) -> String {
     let m = m.trim();
-    if m.to_lowercase().contains("duplicate") {
+    let lower = m.to_lowercase();
+    if lower.contains("duplicate") {
         return "schon in Paperless vorhanden (Duplikat)".into();
+    }
+    if lower.contains("tag matching query does not exist") {
+        return "ein Tag wurde in Paperless gelöscht, während das Dokument verarbeitet wurde – bitte erneut hochladen".into();
     }
     m.chars().take(160).collect()
 }
