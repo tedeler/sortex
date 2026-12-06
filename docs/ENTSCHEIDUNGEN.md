@@ -88,6 +88,9 @@ Stand: 05.12.2026, Version 0.1.0 (Ergänzungen aus dem Vergleich mit dem alten V
 | G2 | Protokoll über `--log-level` (err, warn, info, debug) und `--log-file`, eigene kleine Umsetzung ohne neue Abhängigkeit; alle Meldungen der Oberfläche gehen auch ins Protokoll | Wie im alten Programm, Standard `warn`. |
 | G3 | „Repository im Browser öffnen“ nutzt die Update-Adresse aus den Einstellungen | Dort steht das Repository ohnehin. |
 | G4 | Einstellungen stehen im Menü **Hilfe** (Strg+,), kein Zahnrad mehr in der Kopfleiste | Wunsch von Torsten (05.12.2026). Ein Klick auf den Verbindungsstatus unten öffnet sie weiterhin. |
+| G5 | Projektdateien (JSON) des alten **Visual PDF Splitter** lassen sich importieren: über **Datei → Visual-PDF-Splitter-Projekt importieren …**, über „Beschreibung laden“, „Zuletzt geöffnet“ und die Kommandozeile (das Format wird erkannt). Status, Datum, Keywords, Drehung und verschobene Seiten werden übernommen; „Unbekannt“ wird „Folge?“ | Wunsch von Torsten (06.12.2026), damit alte, halb fertige Projekte weiterbearbeitet werden können. Drehung ist in beiden Programmen im Uhrzeigersinn. |
+| G6 | Die PDF wird gesucht unter dem gespeicherten Pfad, dann unter ihrem Dateinamen neben der JSON-Datei, dann als PDF mit dem Namen der JSON-Datei; sonst fragt Sortex nach ihr. Die Seitenzahl muss stimmen | Alte Projekte stammen teils von Windows (`z:\…`) oder einem anderen Rechner. Eine PDF mit anderer Seitenzahl gehört nicht zum Projekt. |
+| G7 | Die alte JSON-Datei wird nie überschrieben: nach dem Import gilt die Einteilung als ungespeichert, Speichern fragt nach einem Ort für die neue Sortex-Beschreibung. Das ganz alte Textformat (`SplitfileReader`) wird nicht importiert | Das alte Programm soll die Datei weiter öffnen können. Das Textformat hat schon die neuere Oberfläche des alten Programms nicht mehr benutzt. |
 
 ## Releases
 

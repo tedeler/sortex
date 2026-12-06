@@ -71,6 +71,9 @@ pub mod qobject {
         fn update_result(self: Pin<&mut Backend>, json: QString);
         #[qsignal]
         fn connection_tested(self: Pin<&mut Backend>, ok: bool, text: QString);
+        /// An old Visual PDF Splitter project was opened, but its PDF was not found.
+        #[qsignal]
+        fn legacy_pdf_needed(self: Pin<&mut Backend>, json_url: QString, pdf_name: QString);
 
         #[qinvokable]
         fn start(self: Pin<&mut Backend>);
@@ -82,6 +85,8 @@ pub mod qobject {
         fn add_stacks(self: Pin<&mut Backend>, urls: QString) -> QString;
         #[qinvokable]
         fn load_project(self: Pin<&mut Backend>, url: QString) -> QString;
+        #[qinvokable]
+        fn import_legacy(self: Pin<&mut Backend>, json_url: QString, pdf_url: QString) -> QString;
         #[qinvokable]
         fn save_project(self: Pin<&mut Backend>, url: QString) -> QString;
         #[qinvokable]
@@ -192,7 +197,7 @@ use sortex_core::model::{Category, Project, Source};
 use sortex_core::paperless::{self, TaskState};
 use sortex_core::runfile::{self, RunFile, UploadRecord};
 use sortex_core::settings::{self, Settings};
-use sortex_core::{dates, export, filename, log, update, uploadsrc};
+use sortex_core::{dates, export, filename, legacy, log, update, uploadsrc};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -827,6 +832,18 @@ impl qobject::Backend {
 
     pub fn load_project(mut self: Pin<&mut Self>, url: QString) -> QString {
         let path = url_to_path(&url.to_string());
+        match legacy::load(&path) {
+            Ok(Some(old)) => {
+                let Some(pdf) = legacy::find_pdf(&path, &old.filename) else {
+                    log::info(format!("PDF zum alten Projekt {} nicht gefunden: {}", path.display(), old.filename));
+                    self.as_mut().legacy_pdf_needed(qs(path_to_url(&path)), qs(legacy::pdf_file_name(&old.filename)));
+                    return QString::default();
+                };
+                return self.import_legacy_from(&path, &old, &pdf);
+            }
+            Ok(None) => {}
+            Err(e) => return qs(format!("{e:#}")),
+        }
         let project = match RunFile::load(&path).and_then(|rf| rf.to_project(&path)) {
             Ok(p) => p,
             Err(e) => {
@@ -837,6 +854,47 @@ impl qobject::Backend {
         log::info(format!("Beschreibung geladen: {} ({} Seiten)", path.display(), project.pages.len()));
         self.as_mut().add_recent(&path);
         self.as_mut().install_project(project, false, Some(path));
+        QString::default()
+    }
+
+    /// Import an old Visual PDF Splitter project; `pdf_url` is the PDF the
+    /// user picked after `legacy_pdf_needed`.
+    pub fn import_legacy(self: Pin<&mut Self>, json_url: QString, pdf_url: QString) -> QString {
+        let path = url_to_path(&json_url.to_string());
+        let old = match legacy::load(&path) {
+            Ok(Some(old)) => old,
+            Ok(None) => return qs("Die Datei ist kein Projekt des Visual PDF Splitter"),
+            Err(e) => return qs(format!("{e:#}")),
+        };
+        self.import_legacy_from(&path, &old, &url_to_path(&pdf_url.to_string()))
+    }
+
+    fn import_legacy_from(mut self: Pin<&mut Self>, path: &Path, old: &legacy::LegacyProject, pdf: &Path) -> QString {
+        let source = match analysis::source_info(pdf) {
+            Ok(info) => Source { path: pdf.to_path_buf(), page_count: info.page_count, scan_date: info.scan_date },
+            Err(e) => return qs(format!("{e:#}")),
+        };
+        let (project, summary) = match old.to_project(source) {
+            Ok(r) => r,
+            Err(e) => {
+                log::warn(format!("Altes Projekt {} nicht importierbar: {e:#}", path.display()));
+                return qs(format!("{e:#}"));
+            }
+        };
+        log::info(format!("Visual-PDF-Splitter-Projekt importiert: {} ({} Seiten, PDF {})", path.display(), summary.pages, pdf.display()));
+        self.as_mut().add_recent(path);
+        // never write the old file back: saving asks for a new Sortex description
+        self.as_mut().install_project(project, false, None);
+        self.as_mut().set_dirty(true);
+        let mut msg = format!(
+            "Altes Projekt importiert: {} Seiten, {} erste Seiten, {} gelöscht",
+            summary.pages, summary.first, summary.deleted
+        );
+        if summary.undefined > 0 {
+            msg.push_str(&format!(", {} ohne Status", summary.undefined));
+        }
+        msg.push_str(". Speichern legt eine Sortex-Beschreibung an.");
+        self.as_mut().toast("info", &msg);
         QString::default()
     }
 

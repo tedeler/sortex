@@ -159,9 +159,11 @@ void NativeDialogs::openFiles(const QString &title, const QString &filter, const
     dlg->open();
 }
 
-void NativeDialogs::openFile(const QString &title, const QString &filter, const QJSValue &done)
+void NativeDialogs::openFile(const QString &title, const QString &filter, const QString &folder, const QJSValue &done)
 {
     auto *dlg = new QFileDialog(nullptr, title, QString(), filter);
+    if (!folder.isEmpty())
+        dlg->setDirectoryUrl(QUrl(folder));
     dlg->setFileMode(QFileDialog::ExistingFile);
     dlg->setAcceptMode(QFileDialog::AcceptOpen);
     prepare(dlg);

@@ -39,6 +39,10 @@ Alle Tastenkürzel: **F1** im Programm.
 
 Protokoll: `sortex --log-level info --log-file ~/sortex.log` (Stufen `err`, `warn`, `info`, `debug`).
 
+## Alte Projekte des Visual PDF Splitter
+
+**Datei → Visual-PDF-Splitter-Projekt importieren …** lädt die Projekt-JSON des alten Programms (auch „Beschreibung laden“ erkennt sie). Seitenstatus, Datum, Keywords, Drehung und verschobene Seiten werden übernommen, „Unbekannt“ wird „Folge?“. Die PDF sucht Sortex unter dem gespeicherten Pfad und neben der JSON-Datei; findet es sie nicht, fragt es danach. Die alte Datei bleibt unverändert, **Speichern** legt eine neue Sortex-Beschreibung an.
+
 ## Dateinamen
 
 `JJJJ-MM-TT_keyword1_keyword2.pdf` – Datum mit vierstelligem Jahr und Bindestrichen, Keywords durch `_` getrennt. In Keywords bleiben Buchstaben (mit Umlauten), Ziffern und `-`; alles andere (auch Leerzeichen) wird `+`. Beim Upload wird `+` wieder zum Leerzeichen. Gleiche Namen bekommen `_v2`, `_v3`.

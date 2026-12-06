@@ -39,7 +39,8 @@ public:
     // --- files (QFileDialog; the KDE file dialog on Plasma)
     // callbacks get file:// URLs as strings
     Q_INVOKABLE void openFiles(const QString &title, const QString &filter, const QJSValue &done);
-    Q_INVOKABLE void openFile(const QString &title, const QString &filter, const QJSValue &done);
+    // folder: file:// URL to start in, or "" for the last one
+    Q_INVOKABLE void openFile(const QString &title, const QString &filter, const QString &folder, const QJSValue &done);
     Q_INVOKABLE void saveFile(const QString &title, const QString &filter, const QString &suffix, const QJSValue &done);
     Q_INVOKABLE void openFolder(const QString &title, const QJSValue &done);
 
