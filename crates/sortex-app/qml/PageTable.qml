@@ -732,8 +732,10 @@ FocusScope {
                 }
             }
             // Strg+Mausrad über der Liste zoomt die Vorschau (wie dort).
+            // Touchpad: unter Wayland kommt auch das Mausrad als Touchpad an.
             WheelHandler {
                 target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedModifiers: Qt.ControlModifier
                 onWheel: (event) => {
                     if (event.angleDelta.y !== 0)
