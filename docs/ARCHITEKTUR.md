@@ -202,7 +202,7 @@ Die Oberfläche läuft im Qt-Hauptthread, ebenso jeder Zugriff auf `Backend`. Al
 | große Bilder (`LargeRenderer`) | 2–3 dauerhafte Worker mit gemeinsamer Warteschlange | `largeImageReady(row, url)` |
 | Extrahieren | 1 | `progress`, dann `extractFinished` oder Fehlermeldung |
 | Upload | 1 | `uploadItemChanged` je Datei, Zusammenfassung |
-| Verbindung prüfen, Tags lesen, Zurücknehmen, Update-Prüfung | je 1 kurzlebiger Thread | Eigenschaft oder Signal |
+| Verbindung prüfen, Tags lesen, Zurücknehmen, Update-Prüfung, Update installieren | je 1 kurzlebiger Thread | Eigenschaft oder Signal |
 
 Zwei Regeln halten das zusammen:
 
@@ -286,7 +286,7 @@ Die Oberfläche hat keine automatischen Tests; deshalb steckt so wenig Logik wie
 - **CI** (`.github/workflows/ci.yml`): bei jedem Pull Request in einem `ubuntu:26.04`-Container `cargo test -p sortex-core` und `cargo build -p sortex`. Das ist der Pflicht-Check vor dem Merge.
 - **Release** (`.github/workflows/release.yml`): nach jedem Push auf `main` bestimmt `tools/next_version.py` aus den Commit-Titeln (Conventional Commits) die neue Version, `tools/set_version.py` trägt sie in `Cargo.toml` ein, `cargo deb -p sortex` baut das Debian-Paket. Danach schreibt die Pipeline `chore(release): vX.Y.Z` zurück, setzt den Tag und veröffentlicht das GitHub-Release (R1–R4).
 - **Debian-Paket**: Metadaten in `[package.metadata.deb]` von `crates/sortex-app/Cargo.toml`; es installiert die Programmdatei, `packaging/de.sortex.app.desktop`, das Icon und die Dokumentation.
-- **Updates**: `update::check` fragt die Releases des in den Einstellungen hinterlegten Repositorys ab (GitHub oder Gitea) und vergleicht die Version.
+- **Updates**: `update::check` fragt die Releases des in den Einstellungen hinterlegten Repositorys ab (GitHub oder Gitea), vergleicht die Version und sucht das passende Debian-Paket. `Backend::install_update` lädt es mit `update::download` herunter und installiert es mit `update::install` (`pkexec apt-get install`); `Backend::relaunch` startet nach dem Schließen die neue Version (G8).
 
 ## Wo kommt was hin?
 

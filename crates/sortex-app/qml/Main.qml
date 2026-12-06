@@ -35,6 +35,7 @@ ApplicationWindow {
 
     property int mode: 0                 // 0 = Aufteilen, 1 = Upload
     property bool closingConfirmed: false
+    property bool restartAfterClose: false   // after an installed update
     // all dialogs are Qt Widgets windows (cpp/nativedialogs.cpp)
     readonly property bool dialogOpen: NativeDialogs.active
     readonly property bool splitKeys: mode === 0 && !table.editing && !table.menuOpen && !dialogOpen && Backend.pageCount > 0
@@ -97,10 +98,16 @@ ApplicationWindow {
     onClosing: (close) => {
         if (Backend.dirty && !closingConfirmed) {
             close.accepted = false
+            // a cancelled question must not restart later on a plain close
+            const restart = win.restartAfterClose
+            win.restartAfterClose = false
             win.confirm("Ungesicherte Änderungen",
                            "Die Einteilung ist noch nicht gespeichert oder extrahiert. Trotzdem beenden?\n(Eine automatische Sicherung bleibt erhalten.)",
-                           "Beenden", function () { Backend.autosave(); win.closingConfirmed = true; win.close() })
+                           restart ? "Neu starten" : "Beenden",
+                           function () { Backend.autosave(); win.closingConfirmed = true; win.restartAfterClose = restart; win.close() })
+            return
         }
+        if (restartAfterClose) Backend.relaunch()
     }
 
     Timer { interval: 4000; running: true; repeat: true; onTriggered: Backend.autosave() }
@@ -178,7 +185,10 @@ ApplicationWindow {
                                    return err
                                })
     }
-    function openAbout() { NativeDialogs.about(Backend.version, () => Backend.checkUpdates()) }
+    function openAbout() {
+        NativeDialogs.about(Backend.version, () => Backend.checkUpdates(), () => Backend.installUpdate(),
+                            () => { win.restartAfterClose = true; win.close() })
+    }
     function openRevert() {
         NativeDialogs.revertUpload(() => Backend.listUploadTags(), (id, name) => Backend.revertUpload(id, name))
     }

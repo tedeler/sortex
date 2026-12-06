@@ -25,6 +25,7 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMessageBox>
+#include <QtWidgets/QProgressBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSlider>
 #include <QtWidgets/QStyle>
@@ -548,7 +549,7 @@ void NativeDialogs::connectionTested(bool ok, const QString &text)
 
 // ------------------------------------------------------------ about
 
-void NativeDialogs::about(const QString &version, const QJSValue &check)
+void NativeDialogs::about(const QString &version, const QJSValue &check, const QJSValue &install, const QJSValue &restart)
 {
     auto *dlg = new QDialog;
     m_about = dlg;
@@ -587,6 +588,25 @@ void NativeDialogs::about(const QString &version, const QJSValue &check)
     result->setOpenExternalLinks(true);
     result->hide();
     col->addWidget(result);
+    auto *progress = new QProgressBar;
+    progress->setObjectName(QStringLiteral("updateProgress"));
+    progress->setRange(0, 1000);
+    progress->setTextVisible(false);
+    progress->hide();
+    col->addWidget(progress);
+    auto *actionRow = new QHBoxLayout;
+    auto *installBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("download")),
+                                       QStringLiteral("Update &installieren"));
+    installBtn->setObjectName(QStringLiteral("installButton"));
+    installBtn->hide();
+    actionRow->addWidget(installBtn);
+    auto *restartBtn = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")),
+                                       QStringLiteral("Sortex &neu starten"));
+    restartBtn->setObjectName(QStringLiteral("restartButton"));
+    restartBtn->hide();
+    actionRow->addWidget(restartBtn);
+    actionRow->addStretch(1);
+    col->addLayout(actionRow);
     col->addSpacing(8);
     col->addWidget(hintLabel(QStringLiteral("Lizenz: GPL-3.0-or-later · PDF-Darstellung: MuPDF (AGPL)")));
     col->addStretch(1);
@@ -598,6 +618,15 @@ void NativeDialogs::about(const QString &version, const QJSValue &check)
         checkBtn->setText(QStringLiteral("Suche …"));
         result->hide();
         call(check);
+    });
+    connect(installBtn, &QPushButton::clicked, dlg, [this, installBtn, checkBtn, install] {
+        installBtn->setEnabled(false);
+        checkBtn->setEnabled(false);
+        call(install);
+    });
+    connect(restartBtn, &QPushButton::clicked, dlg, [this, dlg, restart] {
+        dlg->accept();
+        call(restart);
     });
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
@@ -617,19 +646,56 @@ void NativeDialogs::updateResult(const QString &json)
     const QJsonObject r = parseObject(json);
     auto *btn = m_about->findChild<QPushButton *>(QStringLiteral("checkButton"));
     auto *label = m_about->findChild<QLabel *>(QStringLiteral("updateResult"));
-    if (!btn || !label)
+    auto *progress = m_about->findChild<QProgressBar *>(QStringLiteral("updateProgress"));
+    auto *install = m_about->findChild<QPushButton *>(QStringLiteral("installButton"));
+    auto *restart = m_about->findChild<QPushButton *>(QStringLiteral("restartButton"));
+    if (!btn || !label || !progress || !install || !restart)
         return;
-    btn->setEnabled(true);
-    btn->setText(QStringLiteral("Nach &Updates suchen"));
+    const auto esc = [&r](const char *key) { return r.value(QLatin1String(key)).toString().toHtmlEscaped(); };
     QString text;
-    if (!r.value(QStringLiteral("ok")).toBool())
-        text = r.value(QStringLiteral("error")).toString().toHtmlEscaped();
-    else if (r.value(QStringLiteral("newer")).toBool())
-        text = QStringLiteral("Version %1 ist verfügbar. <a href=\"%2\">Zum Release</a>")
-                   .arg(r.value(QStringLiteral("latest")).toString().toHtmlEscaped(),
-                        r.value(QStringLiteral("url")).toString().toHtmlEscaped());
-    else
-        text = QStringLiteral("Sortex ist aktuell (%1).").arg(r.value(QStringLiteral("latest")).toString().toHtmlEscaped());
+    const QString phase = r.value(QStringLiteral("phase")).toString();
+    if (phase.isEmpty()) {
+        // answer of the update check
+        btn->setEnabled(true);
+        btn->setText(QStringLiteral("Nach &Updates suchen"));
+        install->hide();
+        install->setEnabled(true);
+        restart->hide();
+        progress->hide();
+        if (!r.value(QStringLiteral("ok")).toBool())
+            text = esc("error");
+        else if (r.value(QStringLiteral("newer")).toBool()) {
+            text = QStringLiteral("Version %1 ist verfügbar. <a href=\"%2\">Zum Release</a>").arg(esc("latest"), esc("url"));
+            if (r.value(QStringLiteral("installable")).toBool())
+                install->show();
+            else if (!esc("hint").isEmpty())
+                text += QStringLiteral("<br>") + esc("hint");
+        } else
+            text = QStringLiteral("Sortex ist aktuell (%1).").arg(esc("latest"));
+    } else if (phase == QLatin1String("download")) {
+        btn->setEnabled(false);
+        install->setEnabled(false);
+        progress->setRange(0, 1000);
+        progress->setValue(int(r.value(QStringLiteral("progress")).toDouble() * 1000));
+        progress->show();
+        text = QStringLiteral("Update wird heruntergeladen …");
+    } else if (phase == QLatin1String("install")) {
+        progress->setRange(0, 0); // busy
+        progress->show();
+        text = QStringLiteral("Update wird installiert. Bitte im Systemdialog das Passwort eingeben …");
+    } else if (phase == QLatin1String("done")) {
+        progress->hide();
+        install->hide();
+        btn->setEnabled(true);
+        restart->show();
+        restart->setFocus();
+        text = QStringLiteral("Update installiert. Nach einem Neustart ist die neue Version aktiv.");
+    } else { // error
+        progress->hide();
+        install->setEnabled(true);
+        btn->setEnabled(true);
+        text = esc("error");
+    }
     label->setText(text);
     label->show();
     m_about->adjustSize();
