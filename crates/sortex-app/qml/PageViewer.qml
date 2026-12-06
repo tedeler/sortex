@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import de.sortex.app
 
-// Large view of the current page: wheel zooms around the mouse, left mouse
+// Large view of the current page: Ctrl+wheel zooms around the mouse, left mouse
 // button pans, every new page starts as "whole page".
 //
 // Page switches must feel instant (≤ 100 ms): the thumbnail is shown at once
@@ -60,16 +60,25 @@ Rectangle {
     readonly property real viewScale: fitScale * zoom
 
     function fit() { zoom = 1.0; flick.contentX = 0; flick.contentY = 0 }
+    // Zoom by factor f and keep the page point under (cx, cy) (Flickable
+    // viewport coordinates) where it is; without a point the view centre.
+    // The page is centred in the content, which is never smaller than the
+    // viewport, so the point is tracked in page coordinates instead of
+    // scaling contentX/Y.
     function zoomBy(f, cx, cy) {
-        const old = viewScale
-        const nz = Math.max(0.5, Math.min(12, zoom * f))
         if (cx === undefined) { cx = flick.width / 2; cy = flick.height / 2 }
-        const px = (flick.contentX + cx), py = (flick.contentY + cy)
+        const oldScale = viewScale
+        const nz = Math.max(0.5, Math.min(12, zoom * f))
+        if (nz === zoom) return
+        const u = (flick.contentX + cx - (flick.contentWidth - boxW * oldScale) / 2) / oldScale
+        const v = (flick.contentY + cy - (flick.contentHeight - boxH * oldScale) / 2) / oldScale
         zoom = nz
-        const r = viewScale / old
-        flick.contentX = Math.max(0, px * r - cx)
-        flick.contentY = Math.max(0, py * r - cy)
-        flick.returnToBounds()
+        const s = viewScale
+        const x = (flick.contentWidth - boxW * s) / 2 + u * s - cx
+        const y = (flick.contentHeight - boxH * s) / 2 + v * s - cy
+        flick.cancelFlick()
+        flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, x))
+        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, y))
     }
     function pan(dx, dy) {
         flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX + dx))
@@ -104,6 +113,24 @@ Rectangle {
         interactive: viewer.zoom > 1.0
         ScrollBar.vertical: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         ScrollBar.horizontal: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+        // Strg+Mausrad zoomt zum Mauszeiger hin. Der Handler sitzt im
+        // Flickable, damit er das Rad vor dem Flickable bekommt: sobald
+        // gezoomt ist, ist das Flickable interaktiv und würde Strg+Rad
+        // sonst selbst zum Scrollen verbrauchen.
+        WheelHandler {
+            id: zoomWheel
+            target: null
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: (event) => {
+                const d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                if (d !== 0) {
+                    const p = zoomWheel.parent.mapToItem(flick, event.x, event.y)
+                    viewer.zoomBy(Math.pow(1.15, d / 120), p.x, p.y)
+                }
+                event.accepted = true
+            }
+        }
 
         Item {
             width: flick.contentWidth
@@ -164,15 +191,6 @@ Rectangle {
             }
         }
     }
-    WheelHandler {
-        target: null
-        acceptedModifiers: Qt.NoModifier | Qt.ControlModifier
-        onWheel: (event) => {
-            const f = event.angleDelta.y > 0 ? 1.15 : 1 / 1.15
-            viewer.zoomBy(f, event.x, event.y)
-        }
-    }
-
     // hint and loading
     BusyIndicator {
         anchors.centerIn: parent
