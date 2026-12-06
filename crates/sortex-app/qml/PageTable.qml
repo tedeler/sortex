@@ -17,6 +17,9 @@ FocusScope {
     property string pendingText: ""       // typed into a cell before the editor opened
     property int dragFrom: -1             // row where a drag started
     property int dropIndex: -1            // insert position while dragging
+    property int dragCount: 0             // number of rows being dragged
+    property real dragX: 0                // mouse position while dragging (list coordinates)
+    property real dragY: 0
     property var collapsed: ({})          // stack path -> true when its pages are folded away
     property int stackDragFrom: -1        // source index of the stack being dragged
     property int stackDropTarget: -1      // new position of the dragged stack
@@ -84,6 +87,9 @@ FocusScope {
     }
 
     function reload() {
+        // the delegates holding the mouse are destroyed: their release never comes
+        cancelDrag()
+        if (stackDragFrom >= 0) endStackDrag(false)
         const rows = JSON.parse(Backend.pagesJson())
         pageModel.clear()
         for (let i = 0; i < rows.length; i++)
@@ -186,11 +192,13 @@ FocusScope {
         if (!isSelected(row)) setCurrent(row, false)
         dragFrom = row
         dropIndex = -1
+        dragCount = isSelected(row) ? rangeRows().length : 1
     }
-    function dragMove(yInList) {
+    function dragMove(xInList, yInList) {
         if (dragFrom < 0) return
-        if (yInList < 40) list.contentY = Math.max(0, list.contentY - 24)
-        else if (yInList > list.height - 40) list.contentY = Math.min(Math.max(0, list.contentHeight - list.height), list.contentY + 24)
+        dragX = xInList; dragY = yInList
+        if (yInList < 40) list.contentY = Math.max(list.originY, list.contentY - 24)
+        else if (yInList > list.height - 40) list.contentY = Math.min(Math.max(list.originY, list.originY + list.contentHeight - list.height), list.contentY + 24)
         const y = list.contentY + yInList
         const i = list.indexAt(10, y)
         if (i < 0) return
@@ -209,11 +217,14 @@ FocusScope {
         const moved = JSON.parse(Backend.moveRowsTo(JSON.stringify(rows), Math.max(0, target)))
         if (moved.length > 0) selectMoved(moved, true)
     }
+    function cancelDrag() { dragFrom = -1; dropIndex = -1 }
+    // row i is part of the running page drag
+    function isDragged(i) { return dragFrom >= 0 && (isSelected(dragFrom) ? isSelected(i) : i === dragFrom) }
     function dropIndicatorY() {
-        if (dropIndex < 0) return -1
+        if (dropIndex < 0) return NaN
         const below = dropIndex >= pageModel.count
         const item = list.itemAtIndex(below ? pageModel.count - 1 : dropIndex)
-        if (!item) return -1
+        if (!item) return NaN
         // the indicator lives in the list's content item: content coordinates
         return below ? item.y + item.height : item.y
     }
@@ -289,6 +300,7 @@ FocusScope {
         else if (yInList > list.height - 40) list.contentY = Math.min(Math.max(list.originY, list.originY + list.contentHeight - list.height), list.contentY + 24)
         const y = list.contentY + yInList
         let i = list.indexAt(10, y)
+        if (i < 0) i = rowAtHeader(y)
         if (i < 0) i = y < list.originY + sectionHeight ? 0 : pageModel.count - 1
         if (i < 0) return
         stackDropTarget = rowData(i).source
@@ -301,9 +313,20 @@ FocusScope {
         else if (currentRow >= 0) list.positionViewAtIndex(currentRow, ListView.Contain)
         table.forceActiveFocus()
     }
-    // y of the insert line for the dragged stack (content coordinates)
+    // indexAt() ignores section headers and folded (zero height) rows:
+    // find the row whose stack header lies at y (content coordinates)
+    function rowAtHeader(y) {
+        for (let i = 0; i < pageModel.count; i++) {
+            if (i > 0 && pageModel.get(i - 1).stack === pageModel.get(i).stack) continue
+            const item = list.itemAtIndex(i)
+            if (item && y >= item.y - sectionHeight && y < item.y) return i
+        }
+        return -1
+    }
+    // y of the insert line for the dragged stack (content coordinates,
+    // may be negative: NaN means no line)
     function stackIndicatorY() {
-        if (stackDragFrom < 0 || stackDropTarget < 0 || stackDropTarget === stackDragFrom) return -1
+        if (stackDragFrom < 0 || stackDropTarget < 0 || stackDropTarget === stackDragFrom) return NaN
         const down = stackDropTarget > stackDragFrom
         // first (moving up) or last (moving down) row of the target stack
         let r = -1
@@ -312,9 +335,9 @@ FocusScope {
             if (!down) { r = i; break }
             r = i
         }
-        if (r < 0) return -1
+        if (r < 0) return NaN
         const item = list.itemAtIndex(r)
-        if (!item) return -1
+        if (!item) return NaN
         if (down) return item.y + item.height
         // the header sits above the first row of its stack
         return item.y - sectionHeight
@@ -723,19 +746,25 @@ FocusScope {
             keyNavigationEnabled: false
             activeFocusOnTab: false
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            // insert position while dragging pages
+            // insert position while dragging pages. The line lives in the
+            // content item (not the list itself), so it scrolls with the rows;
+            // contentHeight/originY make the binding follow every relayout.
             Rectangle {
+                parent: list.contentItem
                 z: 20
-                visible: table.dragFrom >= 0 && table.dropIndex >= 0
-                y: table.dropIndex >= 0 ? table.dropIndicatorY() - 2 : 0
+                readonly property real lineY: { list.contentHeight; list.originY; return table.dropIndicatorY() }
+                visible: table.dragFrom >= 0 && table.dropIndex >= 0 && !isNaN(lineY)
+                y: lineY - 2
                 width: list.width; height: 4; radius: 2
                 color: sx.accent
             }
             // insert position while dragging a stack
             Rectangle {
+                parent: list.contentItem
                 z: 20
-                visible: table.stackDragFrom >= 0 && table.stackIndicatorY() >= 0
-                y: table.stackDragFrom >= 0 ? table.stackIndicatorY() - 2 : 0
+                readonly property real lineY: { list.contentHeight; list.originY; return table.stackIndicatorY() }
+                visible: table.stackDragFrom >= 0 && !isNaN(lineY)
+                y: lineY - 2
                 width: list.width; height: 4; radius: 2
                 color: sx.accent
             }
@@ -905,6 +934,45 @@ FocusScope {
         border.color: sx.accent; border.width: 2
         Label { id: ghostLbl; anchors.centerIn: parent; width: parent.width - 20; elide: Text.ElideRight
                 text: "⠿  " + table.stackDragName; color: sx.text; font.weight: Font.DemiBold }
+    }
+    // the dragged page follows the mouse as a see-through thumbnail
+    Item {
+        id: pageGhost
+        z: 30
+        visible: table.dragFrom >= 0
+        readonly property var page: table.rowData(table.dragFrom)
+        readonly property bool turned: page !== null && (page.rot === 90 || page.rot === 270)
+        x: list.mapToItem(table, table.dragX, 0).x + 14
+        y: list.mapToItem(table, 0, table.dragY).y - height / 2
+        width: turned ? 96 : 70
+        height: turned ? 70 : 96
+        opacity: 0.6
+        Rectangle {
+            anchors.fill: parent
+            color: sx.surface2
+            border.color: sx.accent; border.width: 2
+            Image {
+                anchors.centerIn: parent
+                width: pageGhost.turned ? parent.height - 4 : parent.width - 4
+                height: pageGhost.turned ? parent.width - 4 : parent.height - 4
+                rotation: pageGhost.page ? pageGhost.page.rot : 0
+                source: pageGhost.page ? pageGhost.page.thumb : ""
+                asynchronous: true
+                cache: true
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: 120
+            }
+        }
+    }
+    // number of dragged pages (opaque, so it stays readable)
+    Rectangle {
+        z: 31
+        visible: table.dragFrom >= 0 && table.dragCount > 1
+        x: pageGhost.x + pageGhost.width - width / 2
+        y: pageGhost.y - height / 2
+        width: Math.max(height, countLbl.implicitWidth + 12); height: 22; radius: 11
+        color: sx.accent
+        Label { id: countLbl; anchors.centerIn: parent; text: table.dragCount; color: sx.accentText; font.pixelSize: 12; font.weight: Font.DemiBold }
     }
     // Strg+Mausrad über der Seitenliste: Vorschau zoomen
     signal zoomRequested(real factor)
