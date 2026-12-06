@@ -715,12 +715,22 @@ FocusScope {
             // Mausrad: Qt scrollt pro Rastung nur wenige Pixel, bei 96 px hohen
             // Zeilen fühlt sich das zäh an. Eine Rastung springt hier um
             // wheelRows ganze Zeilen. Touchpads behalten das weiche Scrollen.
+            // Unter Wayland meldet Qt auch das Mausrad als Touchpad-Gerät;
+            // dort unterscheidet die Scroll-Phase: ein echtes Touchpad sendet
+            // ScrollBegin/ScrollUpdate, ein Mausrad NoScrollPhase.
             readonly property int wheelRows: 3
+            readonly property bool wayland: Qt.platform.pluginName.startsWith("wayland")
             WheelHandler {
                 target: null
-                acceptedDevices: PointerDevice.Mouse
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedModifiers: Qt.NoModifier
                 onWheel: (event) => {
+                    const mouseWheel = event.device.type === PointerDevice.Mouse
+                        || (list.wayland && event.phase === Qt.NoScrollPhase)
+                    if (!mouseWheel) {
+                        event.accepted = false
+                        return
+                    }
                     const notches = event.angleDelta.y / 120
                     if (notches === 0)
                         return
@@ -732,8 +742,10 @@ FocusScope {
                 }
             }
             // Strg+Mausrad über der Liste zoomt die Vorschau (wie dort).
+            // Touchpad: unter Wayland kommt auch das Mausrad als Touchpad an.
             WheelHandler {
                 target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 acceptedModifiers: Qt.ControlModifier
                 onWheel: (event) => {
                     if (event.angleDelta.y !== 0)

@@ -113,17 +113,23 @@ Rectangle {
         contentWidth: Math.max(width, viewer.boxW * viewer.viewScale + 32)
         contentHeight: Math.max(height, viewer.boxH * viewer.viewScale + 32)
         boundsBehavior: Flickable.StopAtBounds
-        interactive: viewer.zoom > 1.0
+        // Immer interaktiv, auch wenn die ganze Seite hineinpasst: sonst nimmt
+        // niemand den Linksklick an, und Breeze (KDE) verschiebt bei
+        // Klick+Ziehen auf "leere" Fensterflächen das ganze Fenster.
+        interactive: true
         ScrollBar.vertical: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         ScrollBar.horizontal: ScrollBar { policy: viewer.zoom > 1.0 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
         // Strg+Mausrad zoomt zum Mauszeiger hin. Der Handler sitzt im
-        // Flickable, damit er das Rad vor dem Flickable bekommt: sobald
-        // gezoomt ist, ist das Flickable interaktiv und würde Strg+Rad
-        // sonst selbst zum Scrollen verbrauchen.
+        // Flickable, damit er das Rad vor dem Flickable bekommt, das Strg+Rad
+        // sonst selbst zum Scrollen verbrauchen würde.
+        // acceptedDevices: Unter Wayland meldet Qt auch das Mausrad als
+        // Touchpad-Gerät, sobald der Compositor Touchpad-Gesten kann (KWin).
+        // Mit dem Standardwert (nur Maus) käme dort kein Rad-Ereignis an.
         WheelHandler {
             id: zoomWheel
             target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedModifiers: Qt.ControlModifier
             onWheel: (event) => {
                 const d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
