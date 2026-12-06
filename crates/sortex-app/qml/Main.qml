@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import de.sortex.app
 
 ApplicationWindow {
@@ -36,9 +35,8 @@ ApplicationWindow {
 
     property int mode: 0                 // 0 = Aufteilen, 1 = Upload
     property bool closingConfirmed: false
-    readonly property bool dialogOpen: settingsDlg.visible || aboutDlg.visible || scanDlg.visible || keywordDlg.visible
-                                       || revertDlg.visible || shortcutsDlg.visible || confirmDlg.visible || restoreDlg.visible
-                                       || previewDlg.visible || verifyDlg.visible
+    // all dialogs are Qt Widgets windows (cpp/nativedialogs.cpp)
+    readonly property bool dialogOpen: NativeDialogs.active
     readonly property bool splitKeys: mode === 0 && !table.editing && !table.menuOpen && !dialogOpen && Backend.pageCount > 0
     // single-key commands (F, S, X, …) only while the table has the focus or its menu is open,
     // so they never get in the way of typing elsewhere
@@ -52,19 +50,25 @@ ApplicationWindow {
         function onPagesReset() { table.reload(); viewer.page = table.rowData(table.currentRow) }
         function onRowsChanged(json) { table.applyRows(json); viewer.page = table.rowData(table.currentRow) }
         function onMessage(kind, text) { win.toast(kind, text) }
-        function onScanDatesNeeded(json) { scanDlg.ask(JSON.parse(json)) }
+        function onScanDatesNeeded(json) { win.askScanDates("Scan-Datum fehlt", JSON.parse(json)) }
         function onLegacyPdfNeeded(jsonUrl, pdfName) {
             win.toast("info", "Die PDF zum alten Projekt (" + pdfName + ") wurde nicht gefunden. Bitte die Datei auswählen.")
-            legacyPdfDlg.jsonUrl = jsonUrl
-            legacyPdfDlg.title = "PDF zum alten Projekt suchen: " + pdfName
-            legacyPdfDlg.currentFolder = jsonUrl.substring(0, jsonUrl.lastIndexOf("/"))
-            legacyPdfDlg.open()
+            NativeDialogs.openFile("PDF zum alten Projekt suchen: " + pdfName, win.pdfFilter,
+                                   jsonUrl.substring(0, jsonUrl.lastIndexOf("/")), (url) => {
+                const err = Backend.importLegacy(jsonUrl, url)
+                if (err !== "") win.toast("error", err)
+                else { win.mode = 0; table.forceActiveFocus() }
+            })
         }
         function onExtractFinished(runDir, count) {
             win.toast("info", count + " Dokumente extrahiert nach " + runDir)
             // check what was written right away
-            verifyDlg.show(Backend.verifyRun(Backend.pathToUrl(runDir)), true)
+            win.showVerify(Backend.verifyRun(Backend.pathToUrl(runDir)), true)
         }
+        // answers for dialogs that are open
+        function onConnectionTested(ok, text) { NativeDialogs.connectionTested(ok, text) }
+        function onUpdateResult(json) { NativeDialogs.updateResult(json) }
+        function onUploadTagsReady(json) { NativeDialogs.uploadTags(json) }
     }
     Connections {
         target: table
@@ -86,14 +90,14 @@ ApplicationWindow {
             if (err !== "") win.toast("error", err)
         } else {
             const info = JSON.parse(Backend.autosaveInfo())
-            if (info.exists) restoreDlg.ask(info)
+            if (info.exists) win.askRestore(info)
         }
         table.forceActiveFocus()
     }
     onClosing: (close) => {
         if (Backend.dirty && !closingConfirmed) {
             close.accepted = false
-            confirmDlg.ask("Ungesicherte Änderungen",
+            win.confirm("Ungesicherte Änderungen",
                            "Die Einteilung ist noch nicht gespeichert oder extrahiert. Trotzdem beenden?\n(Eine automatische Sicherung bleibt erhalten.)",
                            "Beenden", function () { Backend.autosave(); win.closingConfirmed = true; win.close() })
         }
@@ -107,98 +111,108 @@ ApplicationWindow {
     function copyToClipboard(t) { clip.text = t; clip.selectAll(); clip.copy(); win.toast("info", "Kopiert") }
     function clipboardText() { clip.text = ""; clip.paste(); return clip.text }
 
-    // ------------------------------------------------------------ files
-    FileDialog {
-        id: stackDlg
-        title: "Stapel-Scans laden"
-        fileMode: FileDialog.OpenFiles
-        nameFilters: ["PDF-Dateien (*.pdf *.PDF)"]
-        onAccepted: {
-            const urls = selectedFiles.map(u => u.toString()).join("\n")
-            const err = Backend.loadStacks(urls)
+    // ------------------------------------------------------------ files and dialogs
+    // Dialogs are Qt Widgets windows (QFileDialog, QMessageBox, QDialog), see cpp/nativedialogs.cpp.
+    // They call back when the user is done; afterwards the table gets the focus again.
+    readonly property string pdfFilter: "PDF-Dateien (*.pdf *.PDF)"
+    readonly property string jsonFilter: "Sortex-Beschreibung (*.json)"
+    function done() { if (win.mode === 0) table.forceActiveFocus() }
+
+    function chooseStacks() {
+        NativeDialogs.openFiles("Stapel-Scans laden", pdfFilter, (urls) => {
+            const err = Backend.loadStacks(urls.join("\n"))
             if (err !== "") win.toast("error", err)
             else { win.mode = 0; table.forceActiveFocus() }
-        }
+        })
     }
-    FileDialog {
-        id: addStackDlg
-        title: "Stapel unten anfügen"
-        fileMode: FileDialog.OpenFiles
-        nameFilters: ["PDF-Dateien (*.pdf *.PDF)"]
-        onAccepted: win.addStacks(selectedFiles.map(u => u.toString()))
-    }
-    FileDialog {
-        id: openDlg
-        title: "Beschreibung (JSON) laden"
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["Sortex-Beschreibung oder Visual-PDF-Splitter-Projekt (*.json)"]
-        onAccepted: {
-            const err = Backend.loadProject(selectedFile.toString())
+    function chooseAddStacks() { NativeDialogs.openFiles("Stapel unten anfügen", pdfFilter, (urls) => win.addStacks(urls)) }
+    function chooseProject(title, filter) {
+        NativeDialogs.openFile(title, filter, "", (url) => {
+            const err = Backend.loadProject(url)
             if (err !== "") win.toast("error", err)
             else { win.mode = 0; table.forceActiveFocus() }
-        }
+        })
     }
-    FileDialog {
-        id: legacyDlg
-        title: "Projekt des Visual PDF Splitter importieren"
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["Visual-PDF-Splitter-Projekt (*.json)"]
-        onAccepted: {
-            const err = Backend.loadProject(selectedFile.toString())
+    function saveAs() {
+        NativeDialogs.saveFile("Beschreibung speichern", jsonFilter, "json", (url) => {
+            const err = Backend.saveProject(url)
             if (err !== "") win.toast("error", err)
-            else { win.mode = 0; table.forceActiveFocus() }
-        }
+            win.done()
+        })
     }
-    FileDialog {
-        id: legacyPdfDlg
-        property string jsonUrl: ""
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["PDF-Dateien (*.pdf *.PDF)"]
-        onAccepted: {
-            const err = Backend.importLegacy(jsonUrl, selectedFile.toString())
-            if (err !== "") win.toast("error", err)
-            else { win.mode = 0; table.forceActiveFocus() }
-        }
+    function chooseVerifyFolder() {
+        NativeDialogs.openFolder("Run-Verzeichnis prüfen (mit run.json)", (url) => win.showVerify(Backend.verifyRun(url), false))
     }
-    FileDialog {
-        id: saveDlg
-        title: "Beschreibung speichern"
-        fileMode: FileDialog.SaveFile
-        nameFilters: ["Sortex-Beschreibung (*.json)"]
-        defaultSuffix: "json"
-        onAccepted: {
-            const err = Backend.saveProject(selectedFile.toString())
-            if (err !== "") win.toast("error", err)
-        }
+    function chooseUploadFolder() { NativeDialogs.openFolder("Verzeichnis für den Upload", (url) => upload.scan(url)) }
+
+    function confirm(title, text, okText, action) { NativeDialogs.confirm(title, text, okText, () => { action(); win.done() }) }
+    function askRestore(info) {
+        NativeDialogs.restoreAutosave("Sortex wurde nicht ordentlich beendet. Es gibt eine automatische Sicherung vom "
+                                      + info.saved + " (" + info.pages + " Seiten aus " + info.sources + ").", (choice) => {
+            if (choice === "restore") {
+                const err = Backend.restoreAutosave()
+                if (err !== "") win.toast("error", "Wiederherstellen fehlgeschlagen: " + err)
+            } else Backend.discardAutosave()
+            table.forceActiveFocus()
+        })
     }
-    FolderDialog {
-        id: verifyFolderDlg
-        title: "Run-Verzeichnis prüfen (mit run.json)"
-        onAccepted: verifyDlg.show(Backend.verifyRun(selectedFolder.toString()), false)
+    function askScanDates(title, entries) {
+        NativeDialogs.scanDates(title, entries, (list) => {
+            for (let i = 0; i < list.length; i++) {
+                const err = Backend.setScanDate(list[i].source, list[i].text)
+                if (err !== "") return entries[i].name + ": " + err
+            }
+            win.done()
+            return ""
+        })
     }
-    FolderDialog {
-        id: uploadFolderDlg
-        title: "Verzeichnis für den Upload"
-        onAccepted: upload.scan(selectedFolder.toString())
+    function showVerify(json, extracted) {
+        NativeDialogs.verifyResult(json, extracted, () => { win.mode = 1; upload.scan(Backend.lastRunDir) })
     }
+    function openSettings() {
+        NativeDialogs.settings(Backend.settingsJson(),
+                               (url, token) => Backend.testConnection(url, token),
+                               (out) => {
+                                   const err = Backend.saveSettings(JSON.stringify(out))
+                                   if (err === "") win.toast("info", "Einstellungen gespeichert")
+                                   return err
+                               })
+    }
+    function openAbout() { NativeDialogs.about(Backend.version, () => Backend.checkUpdates()) }
+    function openRevert() {
+        NativeDialogs.revertUpload(() => Backend.listUploadTags(), (id, name) => Backend.revertUpload(id, name))
+    }
+    function showPreview() {
+        NativeDialogs.exportPreview(Backend.exportPlan(), () => Backend.extract(), (row) => {
+            win.mode = 0; table.filter = "all"; table.currentColumn = 1; table.setCurrent(row, false); table.forceActiveFocus()
+        })
+    }
+
+    // A forced light/dark scheme also colours the dialogs.
+    readonly property var widgetPalette: sx.forced ? ({
+        window: sx.bg, windowText: sx.text, base: sx.surface, alternateBase: sx.surface2, text: sx.text,
+        button: sx.surface2, buttonText: sx.text, highlight: sx.accent, highlightedText: sx.accentText,
+        placeholderText: sx.faint, toolTipBase: sx.surface3, toolTipText: sx.text, mid: sx.border
+    }) : ({})
+    onWidgetPaletteChanged: NativeDialogs.setPalette(widgetPalette)
 
     function guardDirty(action) {
         if (Backend.dirty)
-            confirmDlg.ask("Ungesicherte Änderungen", "Die aktuelle Einteilung ist nicht gespeichert. Verwerfen?", "Verwerfen", action)
+            win.confirm("Ungesicherte Änderungen", "Die aktuelle Einteilung ist nicht gespeichert. Verwerfen?", "Verwerfen", action)
         else action()
     }
-    function loadStacks() { guardDirty(() => stackDlg.open()) }
+    function loadStacks() { guardDirty(() => win.chooseStacks()) }
     // further stacks are appended below the loaded ones
     function addStacks(urls) {
         const err = Backend.addStacks(urls.join("\n"))
         if (err !== "") win.toast("error", err)
         else { win.mode = 0; table.forceActiveFocus() }
     }
-    function openProject() { guardDirty(() => openDlg.open()) }
-    function importLegacy() { guardDirty(() => legacyDlg.open()) }
+    function openProject() { guardDirty(() => win.chooseProject("Beschreibung (JSON) laden", "Sortex-Beschreibung oder Visual-PDF-Splitter-Projekt (*.json)")) }
+    function importLegacy() { guardDirty(() => win.chooseProject("Projekt des Visual PDF Splitter importieren", "Visual-PDF-Splitter-Projekt (*.json)")) }
     function save() {
         if (Backend.pageCount === 0) return
-        if (Backend.currentSavePath() === "") saveDlg.open()
+        if (Backend.currentSavePath() === "") win.saveAs()
         else { const e = Backend.saveProject(""); if (e !== "") win.toast("error", e) }
     }
     function extract() {
@@ -207,10 +221,10 @@ ApplicationWindow {
             win.toast("error", "Noch nicht vollständig: " + Backend.exportHint)
             const r = Backend.firstProblemRow()
             if (r >= 0) { win.mode = 0; table.currentColumn = table.rowData(r).date === "" ? 1 : 2; table.setCurrent(r, false); table.forceActiveFocus() }
-            else if (Backend.exportHint.indexOf("Scan-Datum") >= 0) scanDlg.ask(JSON.parse(Backend.sourcesJson()).filter(s => s.scanDate === "").map(s => ({source: s.source, name: s.name, suggestion: ""})))
+            else if (Backend.exportHint.indexOf("Scan-Datum") >= 0) win.askScanDates("Scan-Datum fehlt", JSON.parse(Backend.sourcesJson()).filter(s => s.scanDate === "").map(s => ({source: s.source, name: s.name, suggestion: ""})))
             return
         }
-        previewDlg.show()
+        win.showPreview()
     }
     function openRecent(path) {
         win.guardDirty(() => {
@@ -223,14 +237,14 @@ ApplicationWindow {
         const url = JSON.parse(Backend.settingsJson()).update_url
         if (!url || url.indexOf("OWNER") >= 0) {
             win.toast("info", "Bitte zuerst in den Einstellungen die Update-Adresse (Repository) eintragen.")
-            settingsDlg.open()
+            win.openSettings()
             return
         }
         Qt.openUrlExternally(url)
     }
     function startUpload() {
         if (Backend.uploadWarning !== "")
-            confirmDlg.ask("Schon hochgeladen", Backend.uploadWarning + "\n\nTrotzdem noch einmal hochladen? Paperless lehnt identische Dateien als Duplikat ab.",
+            win.confirm("Schon hochgeladen", Backend.uploadWarning + "\n\nTrotzdem noch einmal hochladen? Paperless lehnt identische Dateien als Duplikat ab.",
                            "Hochladen", () => Backend.startUpload(false))
         else Backend.startUpload(false)
     }
@@ -238,14 +252,14 @@ ApplicationWindow {
     // ------------------------------------------------------------ actions
     // Shortcuts live on the actions, so menus show them right-aligned like any KDE application.
     Action { id: aLoad; text: "Stapel laden …"; shortcut: "Ctrl+O"; enabled: !win.dialogOpen; onTriggered: win.loadStacks() }
-    Action { id: aAddStacks; text: "Stapel unten anfügen …"; shortcut: "Ctrl+Alt+O"; enabled: !win.dialogOpen && Backend.pageCount > 0; onTriggered: addStackDlg.open() }
+    Action { id: aAddStacks; text: "Stapel unten anfügen …"; shortcut: "Ctrl+Alt+O"; enabled: !win.dialogOpen && Backend.pageCount > 0; onTriggered: win.chooseAddStacks() }
     Action { id: aOpen; text: "Beschreibung laden …"; shortcut: "Ctrl+Shift+O"; enabled: !win.dialogOpen; onTriggered: win.openProject() }
     Action { id: aImportLegacy; text: "Visual-PDF-Splitter-Projekt importieren …"; enabled: !win.dialogOpen; onTriggered: win.importLegacy() }
     Action { id: aSave; text: "Speichern"; shortcut: "Ctrl+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
-    Action { id: aSaveAs; text: "Speichern unter …"; shortcut: "Ctrl+Shift+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
+    Action { id: aSaveAs; text: "Speichern unter …"; shortcut: "Ctrl+Shift+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.saveAs() }
     Action { id: aClose; text: "Schließen"; shortcut: "Ctrl+W"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
     Action { id: aExtract; text: "Extrahieren"; shortcut: "Ctrl+E"; enabled: Backend.pageCount > 0 && !Backend.busy && !win.dialogOpen; onTriggered: win.extract() }
-    Action { id: aVerify; text: "Export prüfen …"; enabled: !win.dialogOpen; onTriggered: verifyFolderDlg.open() }
+    Action { id: aVerify; text: "Export prüfen …"; enabled: !win.dialogOpen; onTriggered: win.chooseVerifyFolder() }
     Action { id: aClearRecent; text: "Liste leeren"; enabled: recentList.length > 0; onTriggered: Backend.clearRecentFiles() }
     Action { id: aMoveUp; text: "Nach oben verschieben"; shortcut: "Alt+Up"; enabled: win.tableKeys; onTriggered: table.moveSelection(-1) }
     Action { id: aMoveDown; text: "Nach unten verschieben"; shortcut: "Alt+Down"; enabled: win.tableKeys; onTriggered: table.moveSelection(1) }
@@ -280,7 +294,7 @@ ApplicationWindow {
     Action { id: aStackCollapseAll; text: "Alle Stapel einklappen"; enabled: win.mode === 0 && Backend.pageCount > 0 && !win.dialogOpen; onTriggered: table.collapseAll(true) }
     Action { id: aStackExpandAll; text: "Alle Stapel ausklappen"; enabled: win.mode === 0 && Backend.pageCount > 0 && !win.dialogOpen; onTriggered: table.collapseAll(false) }
     Action { id: aScanDate; text: "Scan-Datum ändern …"; enabled: Backend.pageCount > 0 && !win.dialogOpen
-             onTriggered: scanDlg.ask(JSON.parse(Backend.sourcesJson()).map(s => ({source: s.source, name: s.name, suggestion: s.scanDate}))) }
+             onTriggered: win.askScanDates("Scan-Datum ändern", JSON.parse(Backend.sourcesJson()).map(s => ({source: s.source, name: s.name, suggestion: s.scanDate}))) }
     Action { id: aModeSplit; text: "Aufteilen und Taggen"; shortcut: "Ctrl+1"; onTriggered: { win.mode = 0; table.forceActiveFocus() } }
     Action { id: aModeUpload; text: "Upload"; shortcut: "Ctrl+2"; onTriggered: win.mode = 1 }
     Action { id: aZoomIn; text: "Vergrößern"; shortcut: "Ctrl++"; enabled: win.mode === 0; onTriggered: viewer.zoomBy(1.25) }
@@ -292,17 +306,17 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+Up"; enabled: win.mode === 0; onActivated: viewer.pan(0, -120) }
     Shortcut { sequence: "Ctrl+Shift+Down"; enabled: win.mode === 0; onActivated: viewer.pan(0, 120) }
     Action { id: aUploadFolder; text: "Verzeichnis wählen …"; shortcut: "Ctrl+Shift+L"; enabled: !Backend.uploading && !win.dialogOpen
-             onTriggered: { win.mode = 1; uploadFolderDlg.open() } }
+             onTriggered: { win.mode = 1; win.chooseUploadFolder() } }
     Action { id: aUploadLast; text: "Letzten Durchlauf laden"; shortcut: "Ctrl+L"; enabled: Backend.lastRunDir !== "" && !Backend.uploading && !win.dialogOpen
              onTriggered: { win.mode = 1; upload.scan(Backend.lastRunDir) } }
     Action { id: aUpload; text: "Hochladen"; shortcut: "Ctrl+Return"; enabled: win.mode === 1 && !Backend.uploading && Backend.connectionState === 1 && !win.dialogOpen
              onTriggered: win.startUpload() }
     Shortcut { sequence: "Ctrl+Enter"; enabled: aUpload.enabled; onActivated: win.startUpload() }
     Action { id: aRetry; text: "Fehlgeschlagene erneut hochladen"; enabled: Backend.uploadFailedCount > 0 && !Backend.uploading; onTriggered: Backend.startUpload(true) }
-    Action { id: aRevert; text: "Upload zurücknehmen …"; shortcut: "Ctrl+Shift+Del"; enabled: !win.dialogOpen; onTriggered: revertDlg.open() }
-    Action { id: aSettings; text: "Einstellungen …"; shortcut: "Ctrl+,"; enabled: !win.dialogOpen; onTriggered: settingsDlg.open() }
-    Action { id: aShortcuts; text: "Tastenkürzel"; shortcut: "F1"; enabled: !win.dialogOpen; onTriggered: shortcutsDlg.open() }
-    Action { id: aAbout; text: "Über Sortex"; enabled: !win.dialogOpen; onTriggered: aboutDlg.open() }
+    Action { id: aRevert; text: "Upload zurücknehmen …"; shortcut: "Ctrl+Shift+Del"; enabled: !win.dialogOpen; onTriggered: win.openRevert() }
+    Action { id: aSettings; text: "Einstellungen …"; shortcut: "Ctrl+,"; enabled: !win.dialogOpen; onTriggered: win.openSettings() }
+    Action { id: aShortcuts; text: "Tastenkürzel"; shortcut: "F1"; enabled: !win.dialogOpen; onTriggered: NativeDialogs.shortcuts() }
+    Action { id: aAbout; text: "Über Sortex"; enabled: !win.dialogOpen; onTriggered: win.openAbout() }
 
     menuBar: MenuBar {
         Menu {
@@ -425,38 +439,18 @@ ApplicationWindow {
             Image { source: "../assets/sortex.svg"; sourceSize.width: 30; sourceSize.height: 30 }
             Label { text: "Sortex"; font.pixelSize: 18; font.weight: Font.DemiBold; color: sx.text }
             Item { width: 14 }
-            // mode switch
-            Rectangle {
-                radius: 8
-                color: sx.surface2
-                implicitWidth: modeRow.implicitWidth + 6
-                implicitHeight: 38
-                Row {
-                    id: modeRow
-                    anchors.centerIn: parent
-                    spacing: 3
-                    Repeater {
-                        model: [["Aufteilen und Taggen", "Strg+1"], ["Upload", "Strg+2"]]
-                        delegate: Rectangle {
-                            required property var modelData
-                            required property int index
-                            radius: 6
-                            width: lbl.implicitWidth + 28; height: 32
-                            color: win.mode === index ? sx.surface : "transparent"
-                            border.color: win.mode === index ? sx.border : "transparent"
-                            Label {
-                                id: lbl
-                                anchors.centerIn: parent
-                                text: modelData[0]
-                                color: win.mode === index ? sx.text : sx.muted
-                                font.weight: win.mode === index ? Font.DemiBold : Font.Normal
-                            }
-                            TapHandler { onTapped: win.mode = index }
-                            ToolTip.visible: hov.hovered; ToolTip.text: modelData[1]
-                            HoverHandler { id: hov }
-                        }
-                    }
-                }
+            // mode switch: two exclusive tool buttons of the desktop style
+            ToolButton {
+                text: "Aufteilen und Taggen"; icon.name: "edit-cut"
+                checked: win.mode === 0
+                onClicked: { win.mode = 0; table.forceActiveFocus() }
+                ToolTip.visible: hovered; ToolTip.delay: 700; ToolTip.text: "Strg+1"
+            }
+            ToolButton {
+                text: "Upload"; icon.name: "cloud-upload"
+                checked: win.mode === 1
+                onClicked: win.mode = 1
+                ToolTip.visible: hovered; ToolTip.delay: 700; ToolTip.text: "Strg+2"
             }
             Label {
                 Layout.fillWidth: true
@@ -465,13 +459,14 @@ ApplicationWindow {
                 color: sx.muted
                 elide: Text.ElideMiddle
             }
-            ToolButton { action: aLoad; text: "Stapel laden"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+O" }
-            ToolButton { action: aSave; text: "Speichern"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+S" }
+            ToolButton { action: aLoad; text: "Stapel laden"; icon.name: "document-open"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+O" }
+            ToolButton { action: aSave; text: "Speichern"; icon.name: "document-save"; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Strg+S" }
             ToolButton { action: aUndo; text: "↶"; font.pixelSize: 18; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Rückgängig (Strg+Z)" }
             ToolButton { action: aRedo; text: "↷"; font.pixelSize: 18; visible: win.mode === 0; ToolTip.visible: hovered; ToolTip.text: "Wiederholen (Strg+Y)" }
             Button {
                 visible: win.mode === 0
                 text: "Extrahieren"
+                icon.name: "document-export"
                 highlighted: Backend.canExport
                 enabled: Backend.pageCount > 0 && !Backend.busy
                 onClicked: win.extract()
@@ -498,7 +493,7 @@ ApplicationWindow {
                 text: Backend.connectionText
                 color: sx.text
                 font.pixelSize: 12
-                TapHandler { onTapped: Backend.connectionState === 1 ? Backend.checkConnection() : settingsDlg.open() }
+                TapHandler { onTapped: Backend.connectionState === 1 ? Backend.checkConnection() : win.openSettings() }
             }
             Item { Layout.fillWidth: true }
             Label {
@@ -549,10 +544,11 @@ ApplicationWindow {
                 SplitView.preferredWidth: Math.max(560, win.width * 0.46)
                 SplitView.minimumWidth: 460
                 focus: true
-                keywordAsk: keywordDlg
                 onRequestLoad: win.loadStacks()
                 onToast: (kind, text) => win.toast(kind, text)
-                onAskNewKeywords: (rows, text, words) => keywordDlg.ask(rows, text, words)
+                onAskNewKeywords: (rows, text, words) => NativeDialogs.newKeywords(words, (create) => {
+                    if (create) { Backend.confirmKeywords(text); table.finishKeywords(rows, text) }
+                })
                 onCopyText: (t) => win.copyToClipboard(t)
                 onZoomRequested: (f) => viewer.zoomBy(f)
             }
@@ -565,9 +561,9 @@ ApplicationWindow {
 
         UploadPage {
             id: upload
-            onChooseFolder: uploadFolderDlg.open()
+            onChooseFolder: win.chooseUploadFolder()
             onAskUpload: win.startUpload()
-            onOpenRevert: revertDlg.open()
+            onOpenRevert: win.openRevert()
         }
     }
 
@@ -583,79 +579,6 @@ ApplicationWindow {
                 if (err !== "") win.toast("error", err); else { win.mode = 0; table.forceActiveFocus() }
             })
         }
-    }
-
-    // ------------------------------------------------------------ dialogs
-    SettingsDialog { id: settingsDlg; onToast: (k, t) => win.toast(k, t); onClosed: table.forceActiveFocus() }
-    AboutDialog { id: aboutDlg; onClosed: table.forceActiveFocus() }
-    ShortcutsDialog { id: shortcutsDlg; onClosed: table.forceActiveFocus() }
-    ScanDateDialog { id: scanDlg; onClosed: table.forceActiveFocus() }
-    RevertDialog { id: revertDlg }
-    ExportPreviewDialog {
-        id: previewDlg
-        onConfirmed: Backend.extract()
-        onShowRow: (row) => { win.mode = 0; table.filter = "all"; table.currentColumn = 1; table.setCurrent(row, false) }
-        onClosed: table.forceActiveFocus()
-    }
-    VerifyDialog {
-        id: verifyDlg
-        onToUpload: { win.mode = 1; upload.scan(Backend.lastRunDir) }
-        onClosed: if (win.mode === 0) table.forceActiveFocus()
-    }
-    KeywordDialog {
-        id: keywordDlg
-        onConfirmed: (rows, text) => table.finishKeywords(rows, text)
-    }
-
-    Dialog {
-        id: confirmDlg
-        modal: true
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, sx.dark ? 0.55 : 0.32) }
-        anchors.centerIn: Overlay.overlay
-        width: 480
-        property string body: ""
-        property string okText: "OK"
-        property var okAction: null
-        function ask(t, b, ok, fn) { title = t; body = b; okText = ok; okAction = fn; open() }
-        onOpened: okBtn.forceActiveFocus()
-        contentItem: Label { text: confirmDlg.body; wrapMode: Text.WordWrap; color: sx.text }
-        footer: DialogButtonBox {
-            Button { id: okBtn; text: confirmDlg.okText; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                     Keys.onReturnPressed: confirmDlg.accept(); Keys.onEnterPressed: confirmDlg.accept() }
-            Button { text: "Abbrechen"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-        }
-        onAccepted: { const f = okAction; okAction = null; if (f) f() }
-        onClosed: if (win.mode === 0) table.forceActiveFocus()
-    }
-
-    Dialog {
-        id: restoreDlg
-        title: "Bearbeitung wiederherstellen?"
-        modal: true
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, sx.dark ? 0.55 : 0.32) }
-        closePolicy: Popup.NoAutoClose
-        anchors.centerIn: Overlay.overlay
-        width: 480
-        property var info: ({})
-        function ask(i) { info = i; open() }
-        onOpened: restoreBtn.forceActiveFocus()
-        contentItem: Label {
-            wrapMode: Text.WordWrap
-            color: sx.text
-            text: "Sortex wurde nicht ordentlich beendet. Es gibt eine automatische Sicherung vom "
-                  + restoreDlg.info.saved + " (" + restoreDlg.info.pages + " Seiten aus " + restoreDlg.info.sources + ")."
-        }
-        footer: DialogButtonBox {
-            Button { id: restoreBtn; text: "Weiterarbeiten"; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                     Keys.onReturnPressed: restoreDlg.accept() }
-            Button { text: "Verwerfen"; DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
-                     onClicked: { Backend.discardAutosave(); restoreDlg.close() } }
-        }
-        onAccepted: {
-            const err = Backend.restoreAutosave()
-            if (err !== "") win.toast("error", "Wiederherstellen fehlgeschlagen: " + err)
-        }
-        onClosed: table.forceActiveFocus()
     }
 
     // ------------------------------------------------------------ toasts

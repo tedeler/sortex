@@ -586,7 +586,7 @@ FocusScope {
                         event.accepted = true
                     }
                 }
-                onActiveFocusChanged: if (!activeFocus && table.editing && !(keywordAsk && keywordAsk.visible)) Qt.callLater(() => { if (table.editing && !field.activeFocus && !(keywordAsk && keywordAsk.visible)) table.endEdit() })
+                onActiveFocusChanged: if (!activeFocus && table.editing && !NativeDialogs.active) Qt.callLater(() => { if (table.editing && !field.activeFocus && !NativeDialogs.active) table.endEdit() })
             }
             Popup {
                 id: pop
@@ -613,7 +613,6 @@ FocusScope {
             }
         }
     }
-    property var keywordAsk: null
 
     ColumnLayout {
         anchors.fill: parent
