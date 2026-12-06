@@ -258,6 +258,14 @@ Item {
         border.color: sx.tint(sx.accent, 0.55)
     }
 
+    // rows being dragged fade out; the insert line shows where they land
+    Rectangle {
+        anchors.fill: parent
+        visible: root.view && root.view.isDragged(root.index)
+        color: sx.surface
+        opacity: 0.6
+    }
+
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: (eventPoint, button) => root.view.openContextMenu(root.index, root, eventPoint.position.x, eventPoint.position.y)
@@ -277,14 +285,14 @@ Item {
             if (!dragging && Math.abs(mouse.y - pressY) > 8) { dragging = true; root.view.beginDrag(root.index) }
             if (dragging) {
                 const p = mapToItem(root.ListView.view, mouse.x, mouse.y)
-                root.view.dragMove(p.y)
+                root.view.dragMove(p.x, p.y)
             }
         }
         onReleased: (mouse) => {
             if (dragging) { dragging = false; root.view.endDrag() }
             else root.view.clickRow(root.index, root.view.currentColumn, mouse.modifiers)
         }
-        onCanceled: { dragging = false; root.view.dragFrom = -1; root.view.dropIndex = -1 }
+        onCanceled: { dragging = false; root.view.cancelDrag() }
         ToolTip.visible: containsMouse && !pressed
         ToolTip.delay: 900
         ToolTip.text: (root.moved
