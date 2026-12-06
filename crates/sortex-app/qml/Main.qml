@@ -53,6 +53,13 @@ ApplicationWindow {
         function onRowsChanged(json) { table.applyRows(json); viewer.page = table.rowData(table.currentRow) }
         function onMessage(kind, text) { win.toast(kind, text) }
         function onScanDatesNeeded(json) { scanDlg.ask(JSON.parse(json)) }
+        function onLegacyPdfNeeded(jsonUrl, pdfName) {
+            win.toast("info", "Die PDF zum alten Projekt (" + pdfName + ") wurde nicht gefunden. Bitte die Datei auswählen.")
+            legacyPdfDlg.jsonUrl = jsonUrl
+            legacyPdfDlg.title = "PDF zum alten Projekt suchen: " + pdfName
+            legacyPdfDlg.currentFolder = jsonUrl.substring(0, jsonUrl.lastIndexOf("/"))
+            legacyPdfDlg.open()
+        }
         function onExtractFinished(runDir, count) {
             win.toast("info", count + " Dokumente extrahiert nach " + runDir)
             // check what was written right away
@@ -124,9 +131,31 @@ ApplicationWindow {
         id: openDlg
         title: "Beschreibung (JSON) laden"
         fileMode: FileDialog.OpenFile
-        nameFilters: ["Sortex-Beschreibung (*.json)"]
+        nameFilters: ["Sortex-Beschreibung oder Visual-PDF-Splitter-Projekt (*.json)"]
         onAccepted: {
             const err = Backend.loadProject(selectedFile.toString())
+            if (err !== "") win.toast("error", err)
+            else { win.mode = 0; table.forceActiveFocus() }
+        }
+    }
+    FileDialog {
+        id: legacyDlg
+        title: "Projekt des Visual PDF Splitter importieren"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Visual-PDF-Splitter-Projekt (*.json)"]
+        onAccepted: {
+            const err = Backend.loadProject(selectedFile.toString())
+            if (err !== "") win.toast("error", err)
+            else { win.mode = 0; table.forceActiveFocus() }
+        }
+    }
+    FileDialog {
+        id: legacyPdfDlg
+        property string jsonUrl: ""
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["PDF-Dateien (*.pdf *.PDF)"]
+        onAccepted: {
+            const err = Backend.importLegacy(jsonUrl, selectedFile.toString())
             if (err !== "") win.toast("error", err)
             else { win.mode = 0; table.forceActiveFocus() }
         }
@@ -166,6 +195,7 @@ ApplicationWindow {
         else { win.mode = 0; table.forceActiveFocus() }
     }
     function openProject() { guardDirty(() => openDlg.open()) }
+    function importLegacy() { guardDirty(() => legacyDlg.open()) }
     function save() {
         if (Backend.pageCount === 0) return
         if (Backend.currentSavePath() === "") saveDlg.open()
@@ -210,6 +240,7 @@ ApplicationWindow {
     Action { id: aLoad; text: "Stapel laden …"; shortcut: "Ctrl+O"; enabled: !win.dialogOpen; onTriggered: win.loadStacks() }
     Action { id: aAddStacks; text: "Stapel unten anfügen …"; shortcut: "Ctrl+Alt+O"; enabled: !win.dialogOpen && Backend.pageCount > 0; onTriggered: addStackDlg.open() }
     Action { id: aOpen; text: "Beschreibung laden …"; shortcut: "Ctrl+Shift+O"; enabled: !win.dialogOpen; onTriggered: win.openProject() }
+    Action { id: aImportLegacy; text: "Visual-PDF-Splitter-Projekt importieren …"; enabled: !win.dialogOpen; onTriggered: win.importLegacy() }
     Action { id: aSave; text: "Speichern"; shortcut: "Ctrl+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.save() }
     Action { id: aSaveAs; text: "Speichern unter …"; shortcut: "Ctrl+Shift+S"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: saveDlg.open() }
     Action { id: aClose; text: "Schließen"; shortcut: "Ctrl+W"; enabled: Backend.pageCount > 0 && !win.dialogOpen; onTriggered: win.guardDirty(() => Backend.closeProject()) }
@@ -299,6 +330,7 @@ ApplicationWindow {
                 MenuSeparator {}
                 MenuItem { action: aClearRecent }
             }
+            MenuItem { action: aImportLegacy }
             MenuSeparator {}
             MenuItem { action: aSave }
             MenuItem { action: aSaveAs }
