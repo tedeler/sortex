@@ -73,7 +73,7 @@ cargo test -p sortex-core
 cargo install cargo-deb && cargo deb -p sortex     # Debian-Paket
 ```
 
-Aufbau:
+Aufbau (ausführlich in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)):
 
 | Pfad | Inhalt |
 | --- | --- |
@@ -81,6 +81,7 @@ Aufbau:
 | `crates/sortex-app` | Programm: Rust-Brücke zu QML (`src/backend.rs`), die Oberfläche (`qml/`) und die Dialoge in Qt Widgets (`cpp/nativedialogs.cpp`) |
 | `tools/make_testdata.py` | erzeugt realistische Test-Stapel mit OCR-Textlage |
 | `tools/mock_paperless.py` | kleine Paperless-Attrappe zum Testen des Uploads (Token `secret`) |
+| `docs/ARCHITEKTUR.md` | Architektur: Crates, Threads, Datenfluss, Dateiformate |
 | `docs/ENTSCHEIDUNGEN.md` | Entscheidungsprotokoll |
 
 ## Entwicklung und Releases
