@@ -31,6 +31,7 @@ jobs:
             ~/.cargo/git
             target
           key: ci-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci-
       - name: Test core
         run: cargo test -p sortex-core --locked
       - name: Build app
