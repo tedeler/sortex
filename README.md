@@ -61,7 +61,7 @@ sudo apt install ./sortex_*.deb
 ```bash
 sudo apt install build-essential pkg-config clang libclang-dev \
   qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-svg-dev \
-  qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
+  qml6-module-qtquick-controls qml6-module-qtquick-layouts \
   qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
   qml6-module-qtcore libgl-dev libdbus-1-dev libfontconfig1-dev unzip zip
 cargo build --release -p sortex
@@ -74,7 +74,7 @@ Aufbau:
 | Pfad | Inhalt |
 | --- | --- |
 | `crates/sortex-core` | Logik ohne Qt: Seitenmodell, Dateinamen, Datumserkennung, Leerseiten/Drehung, Export, `run.json`, Paperless-Client, Einstellungen, Update-Prüfung |
-| `crates/sortex-app` | Programm: Rust-Brücke zu QML (`src/backend.rs`) und die Oberfläche (`qml/`) |
+| `crates/sortex-app` | Programm: Rust-Brücke zu QML (`src/backend.rs`), die Oberfläche (`qml/`) und die Dialoge in Qt Widgets (`cpp/nativedialogs.cpp`) |
 | `tools/make_testdata.py` | erzeugt realistische Test-Stapel mit OCR-Textlage |
 | `tools/mock_paperless.py` | kleine Paperless-Attrappe zum Testen des Uploads (Token `secret`) |
 | `docs/ENTSCHEIDUNGEN.md` | Entscheidungsprotokoll |

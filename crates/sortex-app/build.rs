@@ -7,14 +7,6 @@ fn main() {
         "qml/PageRow.qml",
         "qml/PageViewer.qml",
         "qml/UploadPage.qml",
-        "qml/SettingsDialog.qml",
-        "qml/AboutDialog.qml",
-        "qml/ScanDateDialog.qml",
-        "qml/KeywordDialog.qml",
-        "qml/RevertDialog.qml",
-        "qml/ShortcutsDialog.qml",
-        "qml/ExportPreviewDialog.qml",
-        "qml/VerifyDialog.qml",
         "qml/SxTheme.qml",
     ];
     let files: Vec<QmlFile> = qml.iter().map(|f| QmlFile::from(*f)).collect();
@@ -25,5 +17,8 @@ fn main() {
         .qrc_resources(["assets/sortex.svg"])
         .files(["src/backend.rs"])
         .cpp_file("cpp/platform.cpp")
+        // QObject with QML_SINGLETON: moc runs on the header, the type lands in de.sortex.app
+        .cpp_file("cpp/nativedialogs.h")
+        .cpp_file("cpp/nativedialogs.cpp")
         .build();
 }

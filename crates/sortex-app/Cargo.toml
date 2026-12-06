@@ -27,7 +27,7 @@ copyright = "Torsten"
 license-file = ["../../LICENSE", "0"]
 section = "utils"
 priority = "optional"
-depends = "$auto, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-dialogs, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, qml6-module-qtcore, libqt6svg6"
+depends = "$auto, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, qml6-module-qtcore, libqt6svg6"
 extended-description = "Sortex teilt große Duplex-Stapel-Scans in Einzeldokumente auf, vergibt Datum und Keywords per Tastatur, exportiert sie im Schema JJJJ-MM-TT_keyword1_keyword2.pdf und lädt sie zu Paperless-ngx hoch."
 assets = [
     ["target/release/sortex", "usr/bin/", "755"],

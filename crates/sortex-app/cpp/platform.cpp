@@ -1,6 +1,9 @@
 // Small Qt calls that cxx-qt-lib does not expose.
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
+#include <QtCore/QLibraryInfo>
+#include <QtCore/QLocale>
+#include <QtCore/QTranslator>
 #include <QtWidgets/QApplication>
 
 // A QApplication (not just QGuiApplication) makes Sortex a regular desktop app:
@@ -14,6 +17,11 @@ extern "C" QApplication *sortex_app_new(int *argc, char **argv, const char *vers
     QCoreApplication::setOrganizationName(QStringLiteral("sortex"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("sortex.de"));
     QCoreApplication::setApplicationVersion(QString::fromUtf8(version));
+    // Qt's own texts (file dialog, context menus of text fields) in the system language
+    auto *qtTranslator = new QTranslator(app);
+    if (qtTranslator->load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"),
+                           QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+        QCoreApplication::installTranslator(qtTranslator);
     return app;
 }
 
