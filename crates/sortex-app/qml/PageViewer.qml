@@ -280,7 +280,8 @@ Rectangle {
             ToolButton { text: "Ganze Seite"; onClicked: viewer.fit(); ToolTip.visible: hovered; ToolTip.text: "Ganze Seite (Strg+0)" }
             Rectangle { width: 1; height: 24; color: sx.border }
             Label {
-                text: viewer.page ? "Seite " + viewer.page.num + "  ·  Stapelseite " + viewer.page.srcPage : ""
+                text: viewer.page ? "Seite " + viewer.page.num + "  ·  Stapelseite " + viewer.page.srcPage
+                    + (viewer.page.moved ? "  ·  verschoben, jetzt Position " + (viewer.page.row + 1) : "") : ""
                 color: sx.muted
                 rightPadding: 8; leftPadding: 6
             }

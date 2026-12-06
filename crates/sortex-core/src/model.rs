@@ -80,6 +80,9 @@ pub struct Page {
     /// Rotation proposed by the orientation detection, not yet accepted.
     #[serde(default)]
     pub suggested_rotation: Option<u16>,
+    /// The user moved this page by hand (see [`Project::moved_rows`]).
+    #[serde(default)]
+    pub moved: bool,
 }
 
 impl Page {
@@ -93,6 +96,7 @@ impl Page {
             keywords: Vec::new(),
             blank_detected: false,
             suggested_rotation: None,
+            moved: false,
         }
     }
 }
@@ -552,7 +556,8 @@ impl Project {
                 moved.push(p.pages.remove(r));
             }
             moved.reverse();
-            for (i, page) in moved.into_iter().enumerate() {
+            for (i, mut page) in moved.into_iter().enumerate() {
+                page.moved = true;
                 p.pages.insert(target + i, page);
             }
         });
@@ -562,6 +567,58 @@ impl Project {
     /// True when pages are no longer in the order of the paper stacks.
     pub fn is_reordered(&self) -> bool {
         self.pages.windows(2).any(|w| (w[0].source, w[0].page) > (w[1].source, w[1].page))
+    }
+
+    /// Which rows are no longer at their place in the paper stack.
+    ///
+    /// The pages that count as unmoved are the largest set of pages that are
+    /// still in stack order (a longest increasing subsequence of the stamp
+    /// numbers); every other page counts as moved. So moving one page marks
+    /// only that page, not the pages it jumped over. Where several such sets
+    /// exist, the pages the user moved by hand are the ones marked.
+    pub fn moved_rows(&self) -> Vec<bool> {
+        let n = self.pages.len();
+        if !self.is_reordered() {
+            return vec![false; n];
+        }
+        // Best chain ending at a row: (kept pages, kept pages not moved by hand).
+        // Fenwick tree over the stamp numbers holds the best chain so far.
+        type Chain = ((usize, usize), Option<usize>);
+        let total = self.sources.iter().map(|s| s.page_count as usize).sum::<usize>().max(n);
+        let mut tree: Vec<Chain> = vec![((0, 0), None); total + 1];
+        let mut prev: Vec<Option<usize>> = vec![None; n];
+        let mut best_end: Chain = ((0, 0), None);
+        for row in 0..n {
+            let num = self.original_number(row);
+            // best chain over smaller stamp numbers
+            let mut q = ((0, 0), None);
+            let mut i = num - 1;
+            while i > 0 {
+                if tree[i].0 > q.0 {
+                    q = tree[i];
+                }
+                i &= i - 1;
+            }
+            prev[row] = q.1;
+            let val = ((q.0 .0 + 1, q.0 .1 + usize::from(!self.pages[row].moved)), Some(row));
+            if val.0 > best_end.0 {
+                best_end = val;
+            }
+            let mut i = num;
+            while i <= total {
+                if val.0 > tree[i].0 {
+                    tree[i] = val;
+                }
+                i += i & i.wrapping_neg();
+            }
+        }
+        let mut moved = vec![true; n];
+        let mut cur = best_end.1;
+        while let Some(r) = cur {
+            moved[r] = false;
+            cur = prev[r];
+        }
+        moved
     }
 
     /// Apply detection results without creating an undo step.
@@ -745,6 +802,24 @@ mod tests {
         assert!(p.is_reordered());
         assert!(p.undo());
         assert!(!p.is_reordered());
+    }
+
+    #[test]
+    fn moved_rows_marks_only_the_moved_pages() {
+        let mut p = project(&[6]);
+        assert!(p.moved_rows().iter().all(|m| !m));
+        // page 5 (row 4) to the front of page 2
+        assert_eq!(p.move_rows_to(&[4], 1), vec![1]);
+        assert_eq!(p.moved_rows(), vec![false, true, false, false, false, false]);
+        assert_eq!(p.original_number(1), 5);
+        // a block of two pages to the end
+        p.move_rows_to(&[2, 3], 4);
+        let order: Vec<u32> = p.pages.iter().map(|pg| pg.page).collect();
+        assert_eq!(order, vec![0, 4, 3, 5, 1, 2]);
+        assert_eq!(p.moved_rows(), vec![false, true, false, false, true, true]);
+        assert!(p.undo());
+        assert!(p.undo());
+        assert!(p.moved_rows().iter().all(|m| !m));
     }
 
     #[test]

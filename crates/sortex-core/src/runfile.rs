@@ -67,6 +67,8 @@ pub struct RunPage {
     pub blank_detected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested_rotation: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moved: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -122,6 +124,7 @@ impl RunFile {
                     keywords: p.keywords.clone(),
                     blank_detected: p.blank_detected,
                     suggested_rotation: p.suggested_rotation,
+                    moved: p.moved,
                 })
                 .collect(),
             exported: vec![],
@@ -159,6 +162,7 @@ impl RunFile {
                 keywords: p.keywords.clone(),
                 blank_detected: p.blank_detected,
                 suggested_rotation: p.suggested_rotation,
+                moved: p.moved,
             });
         }
         Ok(Project::from_parts(sources, pages))

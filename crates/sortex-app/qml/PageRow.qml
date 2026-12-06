@@ -18,6 +18,7 @@ Item {
     required property int index
     required property int row
     required property int num
+    required property bool moved          // moved away from its place in the paper stack
     required property int srcPage
     required property string srcPath
     required property string category
@@ -90,11 +91,22 @@ Item {
             Layout.preferredWidth: view.colNum - 12
             Layout.maximumWidth: view.colNum - 12
             spacing: 4
-            Label {
-                text: root.num
-                font.pixelSize: 19
-                font.weight: Font.DemiBold
-                color: root.category === "delete" ? sx.faint : sx.text
+            // original number (position in the paper stack), also for moved pages
+            RowLayout {
+                spacing: 3
+                Label {
+                    text: root.num
+                    font.pixelSize: 19
+                    font.weight: Font.DemiBold
+                    color: root.category === "delete" ? sx.faint : sx.text
+                }
+                Label {
+                    visible: root.moved
+                    text: "\u21C5"
+                    font.pixelSize: 12
+                    color: sx.tint(sx.accent, 0.8)
+                    Layout.alignment: Qt.AlignVCenter
+                }
             }
             Rectangle {
                 radius: 9
@@ -113,9 +125,10 @@ Item {
                 }
             }
             Label {
-                text: "S. " + root.srcPage
+                text: root.moved ? "verschoben" : "S. " + root.srcPage
                 font.pixelSize: 11
-                color: sx.faint
+                font.italic: root.moved
+                color: root.moved ? sx.tint(sx.accent, 0.8) : sx.faint
             }
         }
 
@@ -274,7 +287,10 @@ Item {
         onCanceled: { dragging = false; root.view.dragFrom = -1; root.view.dropIndex = -1 }
         ToolTip.visible: containsMouse && !pressed
         ToolTip.delay: 900
-        ToolTip.text: "Ziehen verschiebt die Seite (Alt+↑/↓)"
+        ToolTip.text: (root.moved
+                ? "Verschoben. Originalposition: Seite " + root.num + " im Papierstapel (Stapelseite " + root.srcPage + "), jetzt an Position " + (root.index + 1) + ".\n"
+                : "")
+            + "Ziehen verschiebt die Seite (Alt+↑/↓)"
         hoverEnabled: true
     }
     TapHandler {

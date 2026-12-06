@@ -111,3 +111,27 @@ fn recent_files_are_unique_and_limited() {
     assert_eq!(s.recent_files[0], "/tmp/5.json");
     assert_eq!(s.recent_files.iter().filter(|r| *r == "/tmp/5.json").count(), 1);
 }
+
+/// Text of all content streams of each page of a PDF.
+fn page_texts(path: &Path) -> Vec<String> {
+    let mut doc = Document::load(path).unwrap();
+    doc.decompress();
+    doc.get_pages().values().map(|&id| String::from_utf8_lossy(&doc.get_page_content(id)).into_owned()).collect()
+}
+
+#[test]
+fn stamp_shows_the_original_page_number_after_moving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = setup(tmp.path());
+    // paper page 4 goes behind paper page 1
+    assert_eq!(p.move_rows_to(&[3], 1), vec![1]);
+    assert_eq!(p.moved_rows(), vec![false, true, false, false, false]);
+    let r = runfile::extract(&p, &tmp.path().join("out"), |_, _| {}).unwrap();
+    let plan = export::plan(&p, |_| false);
+    let texts = page_texts(&r.export_dir.join(&plan[0].file_name));
+    assert_eq!(texts.len(), 3);
+    for (text, n) in texts.iter().zip([1, 4, 2]) {
+        assert!(text.contains(&format!("Seite {n})")), "Seite {n} fehlt: {text}");
+    }
+    assert!(!texts[1].contains("Seite 2)"));
+}
