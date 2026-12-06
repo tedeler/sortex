@@ -35,11 +35,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # Dependencies (mupdf, aws-lc, cxx-qt …) dominate the build time. The cache
+      # lives on main; the version bump changes Cargo.lock every time, so the
+      # restore key falls back to the previous release's cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-deb
+            target
+          key: release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-
       - name: Install Rust and cargo-deb
         run: |
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/cargo" install cargo-deb --locked
+          [ -x "$HOME/.cargo/bin/cargo-deb" ] || "$HOME/.cargo/bin/cargo" install cargo-deb --locked
       - name: Next version
         id: version
         run: |
@@ -53,8 +65,9 @@ jobs:
           echo "Letzte Version: $last, neue Version: $(cat version.txt)"
       - name: Set version
         run: python3 tools/set_version.py "${{ steps.version.outputs.version }}"
+      # release profile: the test shares its compiled dependencies with the package build
       - name: Test
-        run: cargo test -p sortex-core
+        run: cargo test --release -p sortex-core
       - name: Build Debian package
         run: |
           cargo build --release -p sortex
@@ -68,6 +81,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock
           git commit -m "chore(release): v$v" || true
+          # another pull request may have been merged while this job was building
+          git pull --rebase origin main
           git tag -a "v$v" -m "Sortex $v"
           git push origin HEAD:main
           git push origin "v$v"
